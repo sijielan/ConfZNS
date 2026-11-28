@@ -60,6 +60,8 @@ def setup(args):
     global META_MIB
     META_MIB = args.meta_mib
     zs = zone_sectors()
+    # multipathd claims new SCSI disks (sdb) and makes dm-linear on them fail with EBUSY
+    sh('sudo systemctl stop multipathd.socket multipathd 2>/dev/null; sudo multipath -F 2>/dev/null', check=False)
     sh('sudo umount /mnt/t* 2>/dev/null; sudo dmsetup remove_all', check=False)
     sh('sudo sysctl -q -w kernel.randomize_va_space=0')
     # zoned writes must reach the device in order: mq-deadline's zone write lock does that

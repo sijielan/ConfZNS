@@ -13,7 +13,8 @@ A.ROOT = ROOT
 M6 = ['4C1', '4C2', '4C3', '4C4', '4C5', '4C6']
 COL = {'BL-C': '#4C72B0', 'CP': '#64B5CD', 'PL': '#8172B2', 'BL-B': '#C44E52', 'Z2R': '#55A868',
        'Z2R-Online': '#CCB974', 'Z2R@paper': '#999999', 'Z2R@fixed': '#8DA0CB', 'MU4': '#E78AC3',
-       'MU8': '#A6D854', 'eZNS*': '#FFD92F', 'eZNS*+M': '#E5C494', 'Z2R-Online@inherit': '#B3B3B3'}
+       'MU8': '#A6D854', 'eZNS*': '#FFD92F', 'eZNS*+M': '#E5C494', 'Z2R@h100': '#B3B3B3', 'Z2R@h50': '#A1D99B',
+       'Z2R@prop': '#238B45'}
 
 
 def bars(ax, groups, schemes, val, ylabel, log=False):
@@ -46,7 +47,7 @@ def main_lat(exp='main', schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online'), name='ma
         bars(ax, [f'{m}/{t}' for m, t in groups], list(schemes),
              lambda s, g: S[(s, g.split('/')[0])].get((g.split('/')[1], op), {}).get('mean'),
              f'{op} mean latency (µs)', log=True)
-        ax.set_title(f'Per-tenant mean device {op} latency')
+        ax.set_title(f'Per-tenant mean device {op} latency (corrected model)')
     axs[0].legend(fontsize=8, ncol=len(schemes))
     fig.tight_layout()
     fig.savefig(os.path.join(OUT, name), dpi=130)
@@ -91,7 +92,7 @@ def charac_fig():
 
 def ablation_fig():
     R = A.runs('main')
-    sch = ['Z2R@paper', 'Z2R@fixed', 'Z2R', 'Z2R-Online']
+    sch = ['Z2R@paper', 'Z2R@h100', 'Z2R@h50', 'Z2R', 'Z2R@prop', 'Z2R-Online']
     fig, ax = plt.subplots(figsize=(8, 3.2))
     vals = {}
     for s in sch:
