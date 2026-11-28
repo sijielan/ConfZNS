@@ -14,7 +14,7 @@ attributes all I/O of slot s to that tenant, including F2FS reclamation.
 import argparse, json, os, re, signal, subprocess, sys, time
 
 OUT = '/home/femu/out'
-META_MIB = 1024
+META_MIB = 1024  # per-tenant metadata slice; must be a multiple of the zone size (--meta-mib)
 
 # Table III. footprints in MiB. db_bench values are 1000 B, keys 16 B.
 WL = {
@@ -54,6 +54,8 @@ def mnt(slot):
 
 
 def setup(args):
+    global META_MIB
+    META_MIB = args.meta_mib
     zs = zone_sectors()
     sh('sudo umount /mnt/t* 2>/dev/null; sudo dmsetup remove_all', check=False)
     sh('sudo sysctl -q -w kernel.randomize_va_space=0')
@@ -316,6 +318,7 @@ def main():
     ap.add_argument('--dur', type=int, default=150)
     ap.add_argument('--timeout', type=int, default=600)
     ap.add_argument('--spec', default='')
+    ap.add_argument('--meta-mib', type=int, default=1024)
     ap.add_argument('--qd', type=int, default=32)
     ap.add_argument('--ramp', type=int, default=0)
     ap.add_argument('--rrate', type=int, default=20000)

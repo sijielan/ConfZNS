@@ -95,7 +95,7 @@ EOF
 
 OVERLAY=$RUN_DIR/os.qcow2
 qemu-img create -q -f qcow2 -F qcow2 -b "$GOLDEN" "$OVERLAY" || exit 1
-truncate -s 8G meta.img
+truncate -s $((ZONE_MB * 8))M meta.img
 QPID=
 cleanup() {
 	if [[ -n $QPID ]] && kill -0 "$QPID" 2>/dev/null; then kill "$QPID"; sleep 2; kill -9 "$QPID" 2>/dev/null; fi
@@ -127,7 +127,7 @@ if [[ -n ${FSPEC:-} ]]; then
 	t1=$(date +%s)
 	vssh "python3 tenants.py fio4 --spec $FSPEC --dur $((WARM + MEAS + 5)) --zps $ZPS --qd ${FQD:-32} --rrate ${RRATE:-16000} --wrate ${WRATE:-100}" > start.log 2>&1 || { echo start_failed > status; exit 1; }
 else
-vssh "python3 tenants.py setup --mix $GMIX --zps $ZPS --nz $NZ" > setup.log 2>&1 || { echo setup_failed > status; exit 1; }
+vssh "python3 tenants.py setup --mix $GMIX --zps $ZPS --nz $NZ --meta-mib $((ZONE_MB * 2))" > setup.log 2>&1 || { echo setup_failed > status; exit 1; }
 vssh "python3 tenants.py load --mix $GMIX" > load.log 2>&1 || { echo load_failed > status; exit 1; }
 t1=$(date +%s)
 cp z2r_stats.txt snap_load.txt
