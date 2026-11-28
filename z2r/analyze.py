@@ -180,6 +180,12 @@ def run(rd):
         lfc = os.path.join(ldc, cfg['MIX'] + '.txt')
         if not os.path.exists(lfc):
             open(lfc, 'w').write(','.join(summ['offline_labels_cost']) + '\n')
+        lab50 = classify(range(len(tenants)), {k: (r, a * 10) for k, (r, a) in rates.items()}, hot_pct=50)
+        ld50 = os.path.join(root, 'labels', geom + '-cost50')
+        os.makedirs(ld50, exist_ok=True)
+        lf50 = os.path.join(ld50, cfg['MIX'] + '.txt')
+        if not os.path.exists(lf50):
+            open(lf50, 'w').write(','.join(lab50[s] for s in range(len(tenants))) + '\n')
     json.dump(summ, open(os.path.join(rd, 'summary.json'), 'w'), indent=1)
     idle = [t for t, v in summ['tenants'].items()
              if v.get('read', {}).get('cmds_per_s', 0) + v.get('write', {}).get('cmds_per_s', 0) < 5]
