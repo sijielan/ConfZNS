@@ -435,8 +435,15 @@ static void monitor_tick(Z2R *z, uint64_t now)
     }
 }
 
+static void bus_advance(Z2R *z, uint32_t ch, uint64_t now);
+
 static inline void monitor_maybe_tick(Z2R *z, uint64_t now)
 {
+    if (z->jit_bus) {
+        for (uint32_t c = 0; c < z->nch; c++) {
+            bus_advance(z, c, now);
+        }
+    }
     if (now - z->last_tick >= z->tick_ns) {
         monitor_tick(z, now);
     }
@@ -500,6 +507,96 @@ static inline uint64_t chip_free_all(Z2R *z, uint32_t chip)
     return t;
 }
 
+/*
+ * Gap-filling channel bus (jit_bus). The scalar "next free time" of FEMU/ConfZNS forces every
+ * transfer after all earlier reservations; with write data moved to the chip on arrival, a burst
+ * of writes reserved the bus far ahead of the programs it feeds, and later reads waited for
+ * those reservations although the bus was idle meanwhile. Here each channel keeps a bitmap of
+ * 1 us slots (about 1 s ahead), a transfer takes the earliest free run at or after the time it
+ * can start, and write data is moved right before its program (a chip has one page register per
+ * plane; the rest waits in controller DRAM).
+ */
+#define Z2R_BUS_SLOT_NS 1000ULL
+#define Z2R_BUS_SLOTS (1ULL << 20)
+
+static void bus_advance(Z2R *z, uint32_t ch, uint64_t now)
+{
+    uint64_t ns = now / Z2R_BUS_SLOT_NS, *m = z->busmap[ch];
+    uint64_t b = z->busbase[ch];
+    if (ns <= b) {
+        return;
+    }
+    if (ns - b >= Z2R_BUS_SLOTS) {
+        memset(m, 0, Z2R_BUS_SLOTS / 8);
+    } else {
+        for (uint64_t s = b; s < ns;) {
+            uint64_t i = s % Z2R_BUS_SLOTS;
+            if ((i & 63) == 0 && ns - s >= 64) {
+                m[i >> 6] = 0;
+                s += 64;
+            } else {
+                m[i >> 6] &= ~(1ULL << (i & 63));
+                s++;
+            }
+        }
+    }
+    z->busbase[ch] = ns;
+}
+
+static inline bool bus_busy(uint64_t *m, uint64_t s)
+{
+    uint64_t i = s % Z2R_BUS_SLOTS;
+    return (m[i >> 6] >> (i & 63)) & 1;
+}
+
+/* earliest start >= t of a free run of len ns on channel ch; reserves it */
+static uint64_t bus_reserve(Z2R *z, uint32_t ch, uint64_t t, uint64_t len)
+{
+    uint64_t *m = z->busmap[ch];
+    uint64_t n = (len + Z2R_BUS_SLOT_NS - 1) / Z2R_BUS_SLOT_NS;
+    uint64_t s = (t + Z2R_BUS_SLOT_NS - 1) / Z2R_BUS_SLOT_NS;
+    if (n == 0) {
+        n = 1;
+    }
+    if (s < z->busbase[ch]) {
+        s = z->busbase[ch];
+    }
+    for (;;) {
+        if (s + n > z->busbase[ch] + Z2R_BUS_SLOTS) {
+            return s * Z2R_BUS_SLOT_NS;      /* beyond the horizon: untracked */
+        }
+        uint64_t j;
+        for (j = 0; j < n; j++) {
+            uint64_t i = (s + j) % Z2R_BUS_SLOTS;
+            if (m[i >> 6] == ~0ULL) {
+                break;
+            }
+            if (bus_busy(m, s + j)) {
+                break;
+            }
+        }
+        if (j == n) {
+            for (j = 0; j < n; j++) {
+                uint64_t i = (s + j) % Z2R_BUS_SLOTS;
+                m[i >> 6] |= 1ULL << (i & 63);
+            }
+            return s * Z2R_BUS_SLOT_NS;
+        }
+        /* skip past the busy slot (whole words at a time) */
+        s = s + j + 1;
+        while (s < z->busbase[ch] + Z2R_BUS_SLOTS) {
+            uint64_t i = s % Z2R_BUS_SLOTS;
+            if ((i & 63) == 0 && m[i >> 6] == ~0ULL) {
+                s += 64;
+            } else if (bus_busy(m, s)) {
+                s++;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
 static uint64_t time_reads(Z2R *z, int nops, uint64_t now)
 {
     uint64_t done = now;
@@ -527,9 +624,15 @@ static uint64_t time_reads(Z2R *z, int nops, uint64_t now)
     }
     for (int i = 0; i < nops; i++) {
         uint32_t ch = pl_ch(z, ops[i].pid);
-        uint64_t xs = umax(bats[ops[i].batch].end, z->ch_next[ch]);
-        z->ch_next[ch] = xs + xfer_ns(z, ops[i].bytes);
-        done = umax(done, z->ch_next[ch]);
+        uint64_t x = xfer_ns(z, ops[i].bytes), xs;
+        if (z->jit_bus) {
+            xs = bus_reserve(z, ch, bats[ops[i].batch].end, x);
+            done = umax(done, xs + x);
+        } else {
+            xs = umax(bats[ops[i].batch].end, z->ch_next[ch]);
+            z->ch_next[ch] = xs + x;
+            done = umax(done, z->ch_next[ch]);
+        }
     }
     return done - now;
 }
@@ -537,6 +640,32 @@ static uint64_t time_reads(Z2R *z, int nops, uint64_t now)
 static uint64_t time_programs(Z2R *z, int nops, uint64_t now)
 {
     uint64_t done = now;
+    if (z->jit_bus) {
+        static uint32_t cnt[Z2R_MAX_OPS];
+        for (int i = 0; i < nops; i++) {
+            ops[i].ready = now;
+        }
+        int nb = make_batches(z, nops);
+        for (int b = 0; b < nb; b++) {
+            cnt[b] = 0;
+        }
+        for (int i = 0; i < nops; i++) {
+            cnt[ops[i].batch]++;
+        }
+        for (int b = 0; b < nb; b++) {
+            uint32_t chip = bats[b].chip, ch = chip / z->nchip;
+            uint64_t tot = cnt[b] * xfer_ns(z, z->pg_bytes);
+            uint64_t cf = chip_free_all(z, chip);
+            /* move the batch's data so that it lands when the chip can start programming */
+            uint64_t want = umax(cf, now + tot) - tot;
+            uint64_t xs = bus_reserve(z, ch, want, tot);
+            uint64_t st = umax(xs + tot, cf);
+            bats[b].end = st + z->t_wr;
+            z->chip_next[chip] = bats[b].end;
+            done = umax(done, bats[b].end);
+        }
+        return done - now;
+    }
     for (int i = 0; i < nops; i++) {
         uint32_t ch = pl_ch(z, ops[i].pid);
         uint64_t xs = umax(now, z->ch_next[ch]);
@@ -929,6 +1058,7 @@ int z2r_init(FemuCtrl *n)
     z->elastic = n->z2r_elastic;
     z->adaptk = n->z2r_adaptk;
     z->l2chip = n->z2r_l2chip;
+    z->jit_bus = n->z2r_jit_bus;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
@@ -970,6 +1100,14 @@ int z2r_init(FemuCtrl *n)
     }
 
     z->ch_next = g_new0(uint64_t, z->nch);
+    if (z->jit_bus) {
+        z->busmap = g_new0(uint64_t *, z->nch);
+        z->busbase = g_new0(uint64_t, z->nch);
+        for (uint32_t c = 0; c < z->nch; c++) {
+            z->busmap[c] = g_malloc0(Z2R_BUS_SLOTS / 8);
+            z->busbase[c] = qemu_clock_get_ns(QEMU_CLOCK_REALTIME) / Z2R_BUS_SLOT_NS;
+        }
+    }
     z->chip_next = g_new0(uint64_t, z->nchips_total);
     z->pl_next = g_new0(uint64_t, z->nplanes);
     z->blk_erase = g_new0(uint64_t, (uint64_t)z->nplanes * z->nblk);

@@ -132,6 +132,9 @@ typedef struct Z2R {
     bool elastic;                        /* elastic Layer 1: use the other side while it is idle */
     bool adaptk;                         /* stripe width follows the group's write rate, k_cold..k_hot */
     bool l2chip;                         /* Layer 2 separates hot and cold classes by chip */
+    bool jit_bus;                        /* gap-filling channel bus; write data moves just before its program */
+    uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
+    uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
     bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */
     uint64_t class_last[Z2R_NCLASS];     /* online: last program of a page of this class */
     uint64_t k_grow, k_shrink;           /* stripes widened / narrowed */
