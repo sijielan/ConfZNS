@@ -170,6 +170,17 @@ static void pool_build(Z2R *z, Z2RPool *pool, uint32_t chip_lo, uint32_t chip_hi
     pool->n = n;
     pool->cur = 0;
     pool->last = -1;
+    if (z->mporder) {
+        /* plane fastest, then channel, then chip: a stripe covers whole chips, so its pages on one
+         * chip form one multi-plane program (k=4: one chip, k=16: one chip per channel) */
+        for (uint32_t chip = chip_lo; chip < chip_hi; chip++) {
+            for (uint32_t ch = 0; ch < z->nch; ch++) {
+                for (uint32_t pl = 0; pl < z->npl; pl++) {
+                    pool->pl[i++] = plane_id(z, ch, chip, pl);
+                }
+            }
+        }
+    } else {
     /* channel fastest, then plane, then chip: successive allocations advance channel by channel */
     for (uint32_t chip = chip_lo; chip < chip_hi; chip++) {
         for (uint32_t pl = 0; pl < z->npl; pl++) {
@@ -177,6 +188,7 @@ static void pool_build(Z2R *z, Z2RPool *pool, uint32_t chip_lo, uint32_t chip_hi
                 pool->pl[i++] = plane_id(z, ch, chip, pl);
             }
         }
+    }
     }
     if (reverse) {
         for (uint32_t a = 0, b = n - 1; a < b; a++, b--) {
@@ -222,7 +234,7 @@ static int pool_next(Z2R *z, Z2RPool *pool, Z2RPool *opp, const uint32_t *stripe
             uint32_t sp = stripe[s] / z->nblk;
             if (sp == pid) {
                 bad = true;
-            } else if (strict >= 1 && k <= z->nch && pl_ch(z, sp) == pl_ch(z, pid)) {
+            } else if (strict >= 1 && !z->mporder && k <= z->nch && pl_ch(z, sp) == pl_ch(z, pid)) {
                 bad = true;
             }
         }
@@ -265,11 +277,12 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
     order[0] = c; order[1] = side_opp; order[2] = other_same; order[3] = other_opp;
     /* elastic Layer 1: while no class of the other side is being written, stripes alternate
      * between the two sides, so a read-only (or write-only) mix still uses every chip */
-    if (z->elastic && z->l2chip && (ns & 1) && class_idle(z, side_opp)) {
+    uint32_t unit = z->mporder ? ns / z->npl : ns;   /* alternate whole chips under mporder */
+    if (z->elastic && z->l2chip && (unit & 1) && class_idle(z, side_opp)) {
         /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
         order[0] = side_opp; order[1] = c;
         z->elastic_picks++;
-    } else if (z->elastic && (ns & 1) && side_idle(z, !side_of(c))) {
+    } else if (z->elastic && (unit & 1) && side_idle(z, !side_of(c))) {
         order[0] = other_same; order[1] = c; order[2] = other_opp; order[3] = side_opp;
         z->elastic_picks++;
     }
@@ -1059,6 +1072,7 @@ int z2r_init(FemuCtrl *n)
     z->adaptk = n->z2r_adaptk;
     z->l2chip = n->z2r_l2chip;
     z->jit_bus = n->z2r_jit_bus;
+    z->mporder = n->z2r_mporder;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
