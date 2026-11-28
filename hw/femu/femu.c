@@ -718,6 +718,7 @@ static Property femu_props[] = {
     DEFINE_PROP_BOOL("z2r_mporder", FemuCtrl, z2r_mporder, false),
     DEFINE_PROP_BOOL("z2r_propcols", FemuCtrl, z2r_propcols, false),
     DEFINE_PROP_BOOL("z2r_rstaware", FemuCtrl, z2r_rstaware, false),
+    DEFINE_PROP_BOOL("z2r_elastic2", FemuCtrl, z2r_elastic2, false),
     DEFINE_PROP_UINT32("z2r_k_hot", FemuCtrl, z2r_k_hot, 4),
     DEFINE_PROP_UINT32("z2r_k_cold", FemuCtrl, z2r_k_cold, 4),
     DEFINE_PROP_UINT32("z2r_ezns_s", FemuCtrl, z2r_ezns_s, 16),

@@ -279,7 +279,33 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
     /* elastic Layer 1: while no class of the other side is being written, stripes alternate
      * between the two sides, so a read-only (or write-only) mix still uses every chip */
     uint32_t unit = z->mporder ? ns / z->npl : ns;   /* alternate whole chips under mporder */
-    if (z->elastic && z->l2chip && (unit & 1) && class_idle(z, side_opp)) {
+    if (z->elastic2 && z->l2chip) {
+        /* rotate the stripe over the own pool and every idle pool, so one or two tenants still
+         * spread over all chips; busy pools are never borrowed from (Borrow handles exhaustion) */
+        int cand[4], nc = 0;
+        cand[nc++] = c;
+        if (class_idle(z, side_opp)) {
+            cand[nc++] = side_opp;
+        }
+        if (class_idle(z, other_same)) {
+            cand[nc++] = other_same;
+        }
+        if (class_idle(z, other_opp)) {
+            cand[nc++] = other_opp;
+        }
+        int pick = cand[unit % nc];
+        if (pick != c) {
+            int rest = 1;
+            order[0] = pick;
+            order[1] = c;
+            for (int q = 0; q < 4; q++) {
+                if (q != pick && q != c) {
+                    order[++rest] = q;
+                }
+            }
+            z->elastic_picks++;
+        }
+    } else if (z->elastic && z->l2chip && (unit & 1) && class_idle(z, side_opp)) {
         /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
         order[0] = side_opp; order[1] = c;
         z->elastic_picks++;
@@ -1129,6 +1155,7 @@ int z2r_init(FemuCtrl *n)
     z->propcols = n->z2r_propcols;
     z->ogroup = n->z2r_ogroup;
     z->rstaware = n->z2r_rstaware;
+    z->elastic2 = n->z2r_elastic2;
     z->gRst = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);
