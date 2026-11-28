@@ -131,6 +131,9 @@ typedef struct Z2R {
     uint32_t rd_pct;                     /* read-dominant if R*100 >= rd_pct*A */
     bool elastic;                        /* elastic Layer 1: use the other side while it is idle */
     bool adaptk;                         /* stripe width follows the group's write rate, k_cold..k_hot */
+    bool l2chip;                         /* Layer 2 separates hot and cold classes by chip */
+    bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */
+    uint64_t class_last[Z2R_NCLASS];     /* online: last program of a page of this class */
     uint64_t k_grow, k_shrink;           /* stripes widened / narrowed */
     bool side_static[2];                 /* offline: side 0 (write) / 1 (read) has a labeled tenant */
     uint64_t side_last[2];               /* online: last program of a page whose class is on the side */

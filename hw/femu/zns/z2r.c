@@ -249,6 +249,14 @@ static bool side_idle(Z2R *z, int s)
     return z->now - z->side_last[s] > 2 * z->tick_ns;
 }
 
+static bool class_idle(Z2R *z, int c)
+{
+    if (!z->online) {
+        return !z->class_static[c];
+    }
+    return z->now - z->class_last[c] > 2 * z->tick_ns;
+}
+
 static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, uint32_t k)
 {
     int order[4];
@@ -257,7 +265,11 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
     order[0] = c; order[1] = side_opp; order[2] = other_same; order[3] = other_opp;
     /* elastic Layer 1: while no class of the other side is being written, stripes alternate
      * between the two sides, so a read-only (or write-only) mix still uses every chip */
-    if (z->elastic && (ns & 1) && side_idle(z, !side_of(c))) {
+    if (z->elastic && z->l2chip && (ns & 1) && class_idle(z, side_opp)) {
+        /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
+        order[0] = side_opp; order[1] = c;
+        z->elastic_picks++;
+    } else if (z->elastic && (ns & 1) && side_idle(z, !side_of(c))) {
         order[0] = other_same; order[1] = c; order[2] = other_opp; order[3] = side_opp;
         z->elastic_picks++;
     }
@@ -698,6 +710,7 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
                 }
                 pid = stripe_blk(g, g->wp, z->ppb, &page) / z->nblk;
                 z->side_last[side_of(c)] = now;
+                z->class_last[c] = now;
                 if (z->verify) {
                     zn->vr[p] = g->wp;
                 }
@@ -914,6 +927,7 @@ int z2r_init(FemuCtrl *n)
     z->rd_pct = n->z2r_rd_pct ? n->z2r_rd_pct : 100;
     z->elastic = n->z2r_elastic;
     z->adaptk = n->z2r_adaptk;
+    z->l2chip = n->z2r_l2chip;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
@@ -942,6 +956,7 @@ int z2r_init(FemuCtrl *n)
             if (c >= 0) {
                 z->offline_label[s] = c;
                 z->side_static[side_of(c)] = true;
+                z->class_static[c] = true;
                 z->ha_rd[s] = (c == Z2R_HR || c == Z2R_CR);
             }
             while (*p && *p != ',' && *p != '/' && *p != ':') {
@@ -968,10 +983,20 @@ int z2r_init(FemuCtrl *n)
     /* Layer 1: the low half of every channel's chips is the write side, the high half the
      * read side. Layer 2: hot and cold pools of one side walk its planes in opposite order. */
     uint32_t half = z->nchip / 2 ? z->nchip / 2 : 1;
-    pool_build(z, &z->pool[Z2R_HW], 0, half, false);
-    pool_build(z, &z->pool[Z2R_CW], 0, half, true);
-    pool_build(z, &z->pool[Z2R_HR], z->nchip - half, z->nchip, false);
-    pool_build(z, &z->pool[Z2R_CR], z->nchip - half, z->nchip, true);
+    if (z->l2chip && half >= 2) {
+        /* Layer 2 by chip: under A2 planes of one chip do not isolate, so hot and cold classes
+         * of a side get disjoint chips (the elastic rule lends a pool's chips while it is idle) */
+        uint32_t q = half / 2;
+        pool_build(z, &z->pool[Z2R_HW], 0, q, false);
+        pool_build(z, &z->pool[Z2R_CW], q, half, false);
+        pool_build(z, &z->pool[Z2R_HR], z->nchip - half, z->nchip - half + q, false);
+        pool_build(z, &z->pool[Z2R_CR], z->nchip - half + q, z->nchip, false);
+    } else {
+        pool_build(z, &z->pool[Z2R_HW], 0, half, false);
+        pool_build(z, &z->pool[Z2R_CW], 0, half, true);
+        pool_build(z, &z->pool[Z2R_HR], z->nchip - half, z->nchip, false);
+        pool_build(z, &z->pool[Z2R_CR], z->nchip - half, z->nchip, true);
+    }
     /* eZNS*: all planes in BL-B small-zone order (q -> ch fastest, then chip, then plane) */
     z->all.n = z->nplanes;
     z->all.pl = g_new0(uint32_t, z->nplanes);
