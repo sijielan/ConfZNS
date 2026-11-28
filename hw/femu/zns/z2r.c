@@ -408,6 +408,12 @@ static int zone_default_label(Z2R *z, Z2RZone *zn)
     if (!z->online) {
         return z->offline_label[zn->slot] >= 0 ? z->offline_label[zn->slot] : Z2R_CW;
     }
+    if (z->ogroup > 1) {
+        int8_t gl = z->glabel[(zn - z->zones) / z->ogroup];
+        if (gl >= 0) {
+            return gl;
+        }
+    }
     if (z->inherit && zn->last_label >= 0) {
         return zn->last_label;
     }
@@ -426,7 +432,42 @@ static void monitor_tick(Z2R *z, uint64_t now)
             nact++;
         }
     }
-    if (z->online && nact) {
+    if (z->online && nact && z->ogroup > 1) {
+        /* zone-group labels: a zone being written has no read history of its own, so label the
+         * group of ogroup neighbouring zones (a tenant's zone range / namespace) by its total */
+        uint32_t G = z->ogroup, ng = (z->nzones + G - 1) / G;
+        uint64_t gs = 0, ga = 0;
+        for (uint32_t g = 0; g < ng; g++) {
+            uint64_t A = 0, R = 0;
+            for (uint64_t i = (uint64_t)g * G; i < (uint64_t)(g + 1) * G && i < z->nzones; i++) {
+                A += z->zones[i].A;
+                R += z->zones[i].R;
+            }
+            z->gA[g] = A;
+            z->gR[g] = R;
+            if (A + R) {
+                gs += R + A * z->rd_pct / 100;
+                ga++;
+            }
+        }
+        for (uint32_t g = 0; g < ng; g++) {
+            uint64_t A = z->gA[g], R = z->gR[g], a = R + A * z->rd_pct / 100;
+            if (!a) {
+                continue;
+            }
+            bool rd = R * 100 >= (uint64_t)z->rd_pct * A;
+            bool hot = a * 100 * ga > (uint64_t)z->hot_pct * gs;
+            int l = rd ? (hot ? Z2R_HR : Z2R_CR) : (hot ? Z2R_HW : Z2R_CW);
+            if (l != z->glabel[g]) {
+                z->relabels++;
+            }
+            z->glabel[g] = l;
+            for (uint64_t i = (uint64_t)g * G; i < (uint64_t)(g + 1) * G && i < z->nzones; i++) {
+                z->zones[i].label = l;
+                z->zones[i].last_label = l;
+            }
+        }
+    } else if (z->online && nact) {
         for (uint64_t i = 0; i < z->nzones; i++) {
             Z2RZone *zn = &z->zones[i];
             uint64_t a = zn->R + zn->A * z->rd_pct / 100;
@@ -1075,6 +1116,11 @@ int z2r_init(FemuCtrl *n)
     z->jit_bus = n->z2r_jit_bus;
     z->mporder = n->z2r_mporder;
     z->propcols = n->z2r_propcols;
+    z->ogroup = n->z2r_ogroup;
+    z->glabel = g_new(int8_t, n->num_zones + 1);
+    memset(z->glabel, -1, n->num_zones + 1);
+    z->gA = g_new0(uint64_t, n->num_zones + 1);
+    z->gR = g_new0(uint64_t, n->num_zones + 1);
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
