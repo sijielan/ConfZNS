@@ -456,6 +456,11 @@ static void monitor_tick(Z2R *z, uint64_t now)
                 continue;
             }
             bool rd = R * 100 >= (uint64_t)z->rd_pct * A;
+            if (z->rstaware && z->gRst[g] == 0) {
+                /* no zone of the group was reset recently: data accumulates (e.g. a bulk load) and
+                 * will be read; only groups that churn their zones are write-dominant */
+                rd = true;
+            }
             bool hot = a * 100 * ga > (uint64_t)z->hot_pct * gs;
             int l = rd ? (hot ? Z2R_HR : Z2R_CR) : (hot ? Z2R_HW : Z2R_CW);
             if (l != z->glabel[g]) {
@@ -487,6 +492,9 @@ static void monitor_tick(Z2R *z, uint64_t now)
     for (uint64_t i = 0; i < z->nzones; i++) {
         z->zones[i].A >>= 1;
         z->zones[i].R >>= 1;
+    }
+    for (uint64_t g = 0; z->ogroup > 1 && g < z->nzones / z->ogroup + 1; g++) {
+        z->gRst[g] >>= 1;
     }
 }
 
@@ -926,6 +934,9 @@ uint64_t z2r_reset(FemuCtrl *n, uint32_t zidx, uint64_t now)
 
     monitor_maybe_tick(z, now);
     st->resets++;
+    if (z->ogroup > 1 && zn->pages_started) {
+        z->gRst[zidx / z->ogroup] += 8;   /* decays by half per tick: remembered for ~4 ticks */
+    }
     if (zn->pages_started == 0) {
         hist_add(&st->rst, 0);
         return 0;
@@ -1117,6 +1128,8 @@ int z2r_init(FemuCtrl *n)
     z->mporder = n->z2r_mporder;
     z->propcols = n->z2r_propcols;
     z->ogroup = n->z2r_ogroup;
+    z->rstaware = n->z2r_rstaware;
+    z->gRst = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);
     z->gA = g_new0(uint64_t, n->num_zones + 1);

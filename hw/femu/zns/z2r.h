@@ -139,6 +139,8 @@ typedef struct Z2R {
     uint32_t ogroup;                     /* online: label groups of this many neighbouring zones */
     int8_t *glabel;                      /* per zone group */
     uint64_t *gA, *gR;
+    bool rstaware;                       /* online groups without recent resets count as read-dominant */
+    uint64_t *gRst;                      /* per group: decayed reset count */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
     bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */
