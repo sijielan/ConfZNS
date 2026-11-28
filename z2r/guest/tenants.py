@@ -66,8 +66,16 @@ def setup(args):
     sh('echo mq-deadline | sudo tee /sys/block/nvme0n1/queue/scheduler >/dev/null')
     for slot, wl in parse_mix(args.mix):
         nz = args.nz
-        sh(f'echo "0 {nz * zs} linear /dev/nvme0n1 {slot * args.zps * zs}" | sudo dmsetup create zt{slot}')
-        sh(f'echo "0 {META_MIB * 2048} linear /dev/sdb {slot * META_MIB * 2048}" | sudo dmsetup create mt{slot}')
+        # right after boot udev may still hold the disks: settle and retry
+        for dev, table in ((f'zt{slot}', f'0 {nz * zs} linear /dev/nvme0n1 {slot * args.zps * zs}'),
+                           (f'mt{slot}', f'0 {META_MIB * 2048} linear /dev/sdb {slot * META_MIB * 2048}')):
+            for attempt in range(10):
+                sh('sudo udevadm settle', check=False)
+                if sh(f'echo "{table}" | sudo dmsetup create {dev}', check=(attempt == 9)) is not None and \
+                        os.path.exists(f'/dev/mapper/{dev}'):
+                    break
+                sh(f'sudo dmsetup remove {dev} 2>/dev/null', check=False)
+                time.sleep(2)
         sh(f'sudo mkfs.f2fs -f -m -c /dev/mapper/zt{slot} /dev/mapper/mt{slot}')
         sh(f'sudo mkdir -p {mnt(slot)} && sudo mount -t f2fs /dev/mapper/mt{slot} {mnt(slot)} && sudo chmod 777 {mnt(slot)}')
     os.makedirs(OUT, exist_ok=True)
