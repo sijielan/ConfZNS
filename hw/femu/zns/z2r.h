@@ -134,6 +134,8 @@ typedef struct Z2R {
     bool l2chip;                         /* Layer 2 separates hot and cold classes by chip */
     bool jit_bus;                        /* gap-filling channel bus; write data moves just before its program */
     bool mporder;                        /* pools list planes chip by chip (multi-plane friendly stripes) */
+    bool propcols;                       /* offline: chip columns per class in proportion to class cost */
+    double class_w[Z2R_NCLASS];          /* offline label weights (cost) per class */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
     bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */

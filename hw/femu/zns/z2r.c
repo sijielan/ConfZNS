@@ -7,6 +7,7 @@
 #include "./zns.h"
 #include "./z2r.h"
 #include <x86intrin.h>
+#include <math.h>
 
 #define Z2R_LOG(fmt, ...) fprintf(stderr, "[Z2R] " fmt "\n", ## __VA_ARGS__)
 
@@ -1073,6 +1074,7 @@ int z2r_init(FemuCtrl *n)
     z->l2chip = n->z2r_l2chip;
     z->jit_bus = n->z2r_jit_bus;
     z->mporder = n->z2r_mporder;
+    z->propcols = n->z2r_propcols;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
@@ -1098,7 +1100,9 @@ int z2r_init(FemuCtrl *n)
         const char *p = n->z2r_labels;
         for (uint32_t s = 0; s < z->nslots && *p; s++) {
             int c = parse_class(p);
+            double wt = (p[0] && p[1] && p[2] == '=') ? strtod(p + 3, NULL) : 1.0;
             if (c >= 0) {
+                z->class_w[c] += wt;
                 z->offline_label[s] = c;
                 z->side_static[side_of(c)] = true;
                 z->class_static[c] = true;
@@ -1136,7 +1140,92 @@ int z2r_init(FemuCtrl *n)
     /* Layer 1: the low half of every channel's chips is the write side, the high half the
      * read side. Layer 2: hot and cold pools of one side walk its planes in opposite order. */
     uint32_t half = z->nchip / 2 ? z->nchip / 2 : 1;
-    if (z->l2chip && half >= 2) {
+    if (z->propcols && !z->online && z->scheme == Z2R_SCH_Z2R) {
+        /* load-proportional chips: unit u = chip (u / nch) of channel (u % nch), so consecutive units
+         * spread over channels; each labeled class gets units in proportion to its tenants' cost
+         * (at least one), write classes first, read classes last */
+        uint32_t U = z->nchips_total;
+        static const int ord[4] = { Z2R_HW, Z2R_CW, Z2R_CR, Z2R_HR };
+        double tot = 0, share[4] = { 0 };
+        int cols[4] = { 0 }, np = 0, sum = 0;
+        /* square-root rule: a class gets chips in proportion to sqrt(cost), which leaves light classes
+         * headroom (their queueing grows with utilization) and still gives heavy classes most chips */
+        double sw[4] = { 0 };
+        for (int c = 0; c < 4; c++) {
+            if (z->class_w[c] > 0) {
+                sw[c] = sqrt(z->class_w[c]);
+                tot += sw[c];
+                np++;
+            }
+        }
+        for (int c = 0; c < 4 && np; c++) {
+            if (z->class_w[c] > 0) {
+                share[c] = sw[c] / tot * U;
+                cols[c] = share[c] < 1 ? 1 : (int)share[c];
+                sum += cols[c];
+            }
+        }
+        while (np && sum > (int)U) {          /* take from the class most above its share */
+            int b = -1;
+            for (int c = 0; c < 4; c++) {
+                if (cols[c] > 1 && (b < 0 || cols[c] - share[c] > cols[b] - share[b])) {
+                    b = c;
+                }
+            }
+            if (b < 0) {
+                break;
+            }
+            cols[b]--;
+            sum--;
+        }
+        while (np && sum < (int)U) {          /* give to the class most below its share */
+            int b = -1;
+            for (int c = 0; c < 4; c++) {
+                if (cols[c] && (b < 0 || share[c] - cols[c] > share[b] - cols[b])) {
+                    b = c;
+                }
+            }
+            cols[b]++;
+            sum++;
+        }
+        uint32_t lo = 0;
+        for (int i = 0; i < 4; i++) {
+            int c = ord[i];
+            if (cols[c]) {
+                Z2RPool *pool = &z->pool[c];
+                uint32_t k = 0;
+                pool->n = cols[c] * z->npl;
+                pool->pl = g_new0(uint32_t, pool->n);
+                pool->cur = 0;
+                pool->last = -1;
+                for (uint32_t pl = 0; pl < z->npl; pl++) {
+                    for (uint32_t u = lo; u < lo + cols[c]; u++) {
+                        pool->pl[k++] = plane_id(z, u % z->nch, u / z->nch, pl);
+                    }
+                }
+                Z2R_LOG("propcols: class %s weight %.3f -> %d chips (units [%u,%u))", cls_name[c],
+                        z->class_w[c], cols[c], lo, lo + cols[c]);
+                lo += cols[c];
+            }
+        }
+        for (int c = 0; c < 4; c++) {                /* unlabeled classes share a labeled pool */
+            if (!cols[c]) {
+                int src = -1;
+                for (int d = 0; d < 4; d++) {
+                    if (cols[d] && (src < 0 || side_of(d) == side_of(c))) {
+                        src = d;
+                    }
+                }
+                if (src < 0) {
+                    pool_build(z, &z->pool[c], 0, z->nchip, false);   /* no labels at all */
+                } else {
+                    z->pool[c] = z->pool[src];
+                    z->pool[c].cur = 0;
+                }
+            }
+        }
+        z->elastic = false;
+    } else if (z->l2chip && half >= 2) {
         /* Layer 2 by chip: under A2 planes of one chip do not isolate, so hot and cold classes
          * of a side get disjoint chips (the elastic rule lends a pool's chips while it is idle) */
         uint32_t q = half / 2;
