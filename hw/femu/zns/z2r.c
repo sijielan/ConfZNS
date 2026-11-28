@@ -307,6 +307,10 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
             }
             z->elastic_picks++;
         }
+    } else if (z->elastic4 && (c == Z2R_CW || c == Z2R_CR) &&
+               !(class_idle(z, Z2R_HW) && class_idle(z, Z2R_HR))) {
+        /* elastic4: while some hot class is active, cold classes never borrow: the idle chips go
+         * to the hot classes and light tenants keep chips of their own */
     } else if (z->elastic && z->l2chip && (unit & 1) && class_idle(z, side_opp)) {
         /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
         order[0] = side_opp; order[1] = c;
@@ -1159,6 +1163,10 @@ int z2r_init(FemuCtrl *n)
     z->rstaware = n->z2r_rstaware;
     z->elastic2 = n->z2r_elastic2 || n->z2r_elastic3;
     z->elastic2_all = n->z2r_elastic2;
+    z->elastic4 = n->z2r_elastic4;
+    if (z->elastic4) {
+        z->elastic2 = true;
+    }
     z->gRst = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);

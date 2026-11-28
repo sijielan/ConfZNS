@@ -142,6 +142,7 @@ typedef struct Z2R {
     bool rstaware;                       /* online groups without recent resets count as read-dominant */
     bool elastic2;                       /* elastic lending rotates over all idle pools */
     bool elastic2_all;                   /* ... for every class (elastic2) or hot classes only (elastic3) */
+    bool elastic4;                       /* elastic3 + cold classes never borrow while a hot class is active */
     uint64_t *gRst;                      /* per group: decayed reset count */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
