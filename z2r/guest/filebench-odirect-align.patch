@@ -1,0 +1,25 @@
+diff --git a/flowop_library.c b/flowop_library.c
+index 7da8264..0cad532 100644
+--- a/flowop_library.c
++++ b/flowop_library.c
+@@ -427,8 +427,8 @@ flowoplib_iobufsetup(threadflow_t *threadflow, flowop_t *flowop,
+ 	}
+ 
+ 	/* If directio, we need to align buffer address by sector */
+-	if (flowoplib_fileattrs(flowop) & FLOW_ATTR_DIRECTIO)
+-		iosize = iosize + 512;
++	/* always leave room to align the buffer for O_DIRECT on 4 KiB-sector devices */
++	iosize = iosize + 4096;
+ 
+ 	if ((memsize = threadflow->tf_constmemsize) != 0) {
+ 		/* use tf_mem for I/O with random offset */
+@@ -465,8 +465,7 @@ flowoplib_iobufsetup(threadflow_t *threadflow, flowop_t *flowop,
+ 		*iobufp = flowop->fo_buf;
+ 	}
+ 
+-	if (flowoplib_fileattrs(flowop) & FLOW_ATTR_DIRECTIO)
+-		*iobufp = (caddr_t)((((unsigned long)(*iobufp) + 512) / 512) * 512);
++	*iobufp = (caddr_t)((((unsigned long)(*iobufp) + 4095) / 4096) * 4096);
+ 
+ 	return (FILEBENCH_OK);
+ }

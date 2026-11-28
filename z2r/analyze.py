@@ -173,8 +173,13 @@ def run(rd):
         if not os.path.exists(lf):
             open(lf, 'w').write(','.join(summ['offline_labels']) + '\n')
     json.dump(summ, open(os.path.join(rd, 'summary.json'), 'w'), indent=1)
+    idle = [t for t, v in summ['tenants'].items()
+             if v.get('read', {}).get('cmds_per_s', 0) + v.get('write', {}).get('cmds_per_s', 0) < 5]
     for r in rows:
         print(r)
+    if idle:
+        print('ERROR: tenants without device I/O in the window:', idle)
+        sys.exit(3)
     for r in urows:
         print('util', r)
     print('agg_ops', round(summ['agg_ops']), 'agg_dev_MBps', round(summ['agg_dev_MBps'], 1),

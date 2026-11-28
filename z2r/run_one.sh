@@ -117,7 +117,10 @@ for i in $(seq 1 200); do
 	vssh true 2>/dev/null && break
 	sleep 3
 done
-scp -q "${SSH_OPTS[@]}" -P "$PORT" "$HERE/guest/tenants.py" femu@127.0.0.1: || { echo scp_failed > status; exit 1; }
+# filebench built on the host without _FORTIFY_SOURCE (the image's build aborts with
+# "buffer overflow detected" while creating filesets)
+scp -q "${SSH_OPTS[@]}" -P "$PORT" "$HERE/guest/tenants.py" /scratch/sml6844/Z2R_reCycle/bin/filebench femu@127.0.0.1: || { echo scp_failed > status; exit 1; }
+vssh 'sudo install -m755 filebench /usr/local/bin/filebench' || { echo scp_failed > status; exit 1; }
 t0=$(date +%s)
 if [[ -n ${FSPEC:-} ]]; then
 	vssh "echo mq-deadline | sudo tee /sys/block/nvme0n1/queue/scheduler" > setup.log 2>&1
