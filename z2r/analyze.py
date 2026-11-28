@@ -172,6 +172,14 @@ def run(rd):
         lf = os.path.join(ld, cfg['MIX'] + '.txt')
         if not os.path.exists(lf):
             open(lf, 'w').write(','.join(summ['offline_labels']) + '\n')
+        # cost rule: a program costs t_prog/t_read = 10 reads (write-dominant if 10A > R)
+        labc = classify(range(len(tenants)), {k: (r, a * 10) for k, (r, a) in rates.items()})
+        summ['offline_labels_cost'] = [labc[s] for s in range(len(tenants))]
+        ldc = os.path.join(root, 'labels', geom + '-cost')
+        os.makedirs(ldc, exist_ok=True)
+        lfc = os.path.join(ldc, cfg['MIX'] + '.txt')
+        if not os.path.exists(lfc):
+            open(lfc, 'w').write(','.join(summ['offline_labels_cost']) + '\n')
     json.dump(summ, open(os.path.join(rd, 'summary.json'), 'w'), indent=1)
     idle = [t for t, v in summ['tenants'].items()
              if v.get('read', {}).get('cmds_per_s', 0) + v.get('write', {}).get('cmds_per_s', 0) < 5]

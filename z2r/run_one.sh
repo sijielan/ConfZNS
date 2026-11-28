@@ -61,10 +61,10 @@ if (( PACK > 1 )); then
 	NZ=$((ZPS / PACK))
 fi
 if [[ $SID == 5 || $SID == 8 ]] && [[ $ONLINE == 0 ]]; then
-	LABELS=${LABELS:-$(cat "$ROOT/labels/$GEOM/$MIX.txt" 2>/dev/null)}
+	LABELS=${LABELS:-$(cat "$ROOT/labels/$GEOM${LABELSET:+-$LABELSET}/$MIX.txt" 2>/dev/null)}
 	[[ -n $LABELS ]] || { echo "no offline labels for $MIX (run BL-B first)" >&2; exit 2; }
 fi
-[[ $SID == 8 ]] && LABELS=${LABELS:-$(cat "$ROOT/labels/$GEOM/$MIX.txt" 2>/dev/null)}
+[[ $SID == 8 ]] && LABELS=${LABELS:-$(cat "$ROOT/labels/$GEOM${LABELSET:+-$LABELSET}/$MIX.txt" 2>/dev/null)}
 
 # VTAG names a parameter variant: results go to <SCHEME>@<VTAG>
 RUN_DIR="$ROOT/$EXP/${SCHEME}${VTAG:+@$VTAG}/$MIX/r$REP"

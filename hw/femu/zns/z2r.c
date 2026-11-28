@@ -407,14 +407,15 @@ static void monitor_tick(Z2R *z, uint64_t now)
     for (uint64_t i = 0; i < z->nzones; i++) {
         Z2RZone *zn = &z->zones[i];
         if (zn->A + zn->R) {
-            sum += zn->A + zn->R;
+            /* activity in read-time units: a program costs rd_pct/100 reads (paper: 1) */
+            sum += zn->R + zn->A * z->rd_pct / 100;
             nact++;
         }
     }
     if (z->online && nact) {
         for (uint64_t i = 0; i < z->nzones; i++) {
             Z2RZone *zn = &z->zones[i];
-            uint64_t a = zn->A + zn->R;
+            uint64_t a = zn->R + zn->A * z->rd_pct / 100;
             if (!a) {
                 continue;
             }
