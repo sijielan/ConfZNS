@@ -31,6 +31,7 @@ case $MIX in
 2C1) T="R1 M4" ;; 2C2) T="W1 M5" ;; 2C3) T="M1 M2" ;; 2C4) T="M3 M6" ;;
 3C1) T="R1 M2 M4" ;; 3C2) T="W1 M3 M5" ;; 3C3) T="M1 M3 M5" ;; 3C4) T="M2 M5 M6" ;;
 W1|R1|M1|M2|M3|M4|M5|M6) T=$MIX ;;
+PH) T="PH M1" ;;   # phase change: PH runs two benchmarks of (WARM+MEAS)/2 s each
 # characterization (Sec. III): raw-zone fio tenants, 2 readers + 2 writers, hotness combinations
 FH4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:hot,W:200:hot,W:160:hot" ;;
 FH2) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:cold,W:200:hot,W:160:cold" ;;

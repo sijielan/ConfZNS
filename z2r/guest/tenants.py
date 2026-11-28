@@ -26,6 +26,9 @@ WL = {
     'M4': dict(kind='db', fp=4096, bench='readrandomwriterandom', rw=95, num=4_000_000, threads=8, load='fillseq'),
     'M5': dict(kind='fb', fp=512, wml='fileserver'),
     'M6': dict(kind='fb', fp=2048, wml='varmail'),
+    # phase change: write-heavy (fillrandom) then read-heavy (readrandom) on the same DB;
+    # db_bench applies --duration to each benchmark of the list
+    'PH': dict(kind='db', fp=2048, bench='fillrandom,readrandom', num=2_000_000, threads=4, load=None),
 }
 
 
@@ -83,7 +86,7 @@ def db_cmd(slot, w, bench, dur=None, extra=''):
         d += f'--duration={dur} '
     if bench == 'readrandomwriterandom':
         d += f'--readwritepercent={w["rw"]} '
-    if bench in ('readrandom', 'readrandomwriterandom'):
+    if bench in ('readrandom', 'readrandomwriterandom'):  # not for the phase list: it creates the DB
         d += '--use_existing_db=1 '
     return f'db_bench --benchmarks={bench} {d} {DB_COMMON} {extra}'
 
@@ -200,7 +203,8 @@ def start(args):
         w = WL[name]
         log = f'{OUT}/run{slot}.log'
         if w['kind'] == 'db':
-            cmd = db_cmd(slot, w, w['bench'], dur=args.dur)
+            # the phase tenant runs two benchmarks, each for half the window
+            cmd = db_cmd(slot, w, w['bench'], dur=args.dur // 2 if name == 'PH' else args.dur)
         elif w['kind'] == 'fio':
             job = f'{OUT}/fio{slot}.fio'
             open(job, 'w').write(FIO_JOB.format(dur=args.dur, path=f'{mnt(slot)}/fio.dat', fp=w['fp'], mix=w['mix']))
