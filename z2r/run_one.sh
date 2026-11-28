@@ -14,7 +14,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=${ROOT:-/scratch/sml6844/Z2R_reCycle/runs}
-QEMU_BIN=${QEMU_BIN:-$HERE/../build-femu/qemu-system-x86_64}
+QEMU_BIN=${QEMU_BIN:-/scratch/sml6844/Z2R_reCycle/bin/qemu-z2r}   # stable copy; rebuilds do not touch running VMs
 GOLDEN=/scratch/sml6844/Z2R_reCycle/vm/z2r-golden.qcow2
 KEY=/scratch/sml6844/image/femu_vm_key
 : "${EXP:?}" "${SCHEME:?}" "${MIX:?}"
@@ -31,6 +31,11 @@ case $MIX in
 2C1) T="R1 M4" ;; 2C2) T="W1 M5" ;; 2C3) T="M1 M2" ;; 2C4) T="M3 M6" ;;
 3C1) T="R1 M2 M4" ;; 3C2) T="W1 M3 M5" ;; 3C3) T="M1 M3 M5" ;; 3C4) T="M2 M5 M6" ;;
 W1|R1|M1|M2|M3|M4|M5|M6) T=$MIX ;;
+# characterization (Sec. III): raw-zone fio tenants, 2 readers + 2 writers, hotness combinations
+FH4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:hot,W:200:hot,W:160:hot" ;;
+FH2) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:cold,W:200:hot,W:160:cold" ;;
+FH1) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:hot,W:160:cold" ;;
+FC4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:cold,W:160:cold" ;;
 *) echo "unknown MIX $MIX" >&2; exit 2 ;;
 esac
 GMIX=""; i=0; for t in $T; do GMIX+="${GMIX:+,}$i:$t"; i=$((i + 1)); done
@@ -110,11 +115,17 @@ for i in $(seq 1 200); do
 done
 scp -q "${SSH_OPTS[@]}" -P "$PORT" "$HERE/guest/tenants.py" femu@127.0.0.1: || { echo scp_failed > status; exit 1; }
 t0=$(date +%s)
+if [[ -n ${FSPEC:-} ]]; then
+	vssh "echo mq-deadline | sudo tee /sys/block/nvme0n1/queue/scheduler" > setup.log 2>&1
+	t1=$(date +%s)
+	vssh "python3 tenants.py fio4 --spec $FSPEC --dur $((WARM + MEAS + 5)) --zps $ZPS --qd ${FQD:-32} --rrate ${RRATE:-16000} --wrate ${WRATE:-100}" > start.log 2>&1 || { echo start_failed > status; exit 1; }
+else
 vssh "python3 tenants.py setup --mix $GMIX --zps $ZPS --nz $NZ" > setup.log 2>&1 || { echo setup_failed > status; exit 1; }
 vssh "python3 tenants.py load --mix $GMIX" > load.log 2>&1 || { echo load_failed > status; exit 1; }
 t1=$(date +%s)
 cp z2r_stats.txt snap_load.txt
 vssh "python3 tenants.py start --mix $GMIX --dur $((WARM + MEAS + 5))" > start.log 2>&1 || { echo start_failed > status; exit 1; }
+fi
 ts=$(date +%s)
 sleep "$WARM"
 cp z2r_stats.txt snap_w0.txt

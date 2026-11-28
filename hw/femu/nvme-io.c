@@ -76,17 +76,15 @@ static void nvme_process_sq_io(void *opaque, int index_poller)
         status = nvme_io_cmd(n, &cmd, req);
         //femu_err("PROFILING nvme_process_sq_io %lu\n", (req->expire_time -req->stime));
 
-        if (1 && status == NVME_SUCCESS) {
-            req->status = status;
-            int rc = femu_ring_enqueue(n->to_ftl[index_poller], (void *)&req, 1);
-            if (rc != 1) {
-                femu_err("enqueue failed, ret=%d\n", rc);
-            }
-        } else if (status == NVME_SUCCESS) {
-            /* Normal I/Os that don't need delay emulation */
-            req->status = status;
-        } else {
+        /* complete failed commands too (with their status); dropping them makes the
+         * host time out and reset the controller */
+        if (status != NVME_SUCCESS) {
             femu_err("Error IO processed! status : %x \n",status);
+        }
+        req->status = status;
+        int rc = femu_ring_enqueue(n->to_ftl[index_poller], (void *)&req, 1);
+        if (rc != 1) {
+            femu_err("enqueue failed, ret=%d\n", rc);
         }
 
         processed++;

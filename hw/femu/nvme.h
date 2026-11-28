@@ -1243,7 +1243,7 @@ typedef struct FemuCtrl {
     uint8_t         z2r_scheme;
     uint32_t        z2r_nch, z2r_nchip, z2r_npl, z2r_nblk, z2r_blk_mb;
     uint32_t        z2r_rd_us, z2r_wr_us, z2r_er_us, z2r_xfer_mbps;
-    bool            z2r_indep_plane, z2r_online, z2r_inherit, z2r_e11, mlock;
+    bool            z2r_indep_plane, z2r_online, z2r_inherit, z2r_e11, z2r_verify, mlock;
     uint32_t        z2r_k_hot, z2r_k_cold, z2r_ezns_s, z2r_ckpt, z2r_tick_ms, z2r_hot_pct;
     uint32_t        z2r_pack, z2r_mu, z2r_nslots;
     char            *z2r_labels;

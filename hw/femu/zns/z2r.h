@@ -86,6 +86,7 @@ typedef struct Z2RZone {
     int8_t label;                 /* current write label */
     int8_t last_label;            /* label of the previous incarnation (inherit) */
     uint64_t touched_blocks;      /* fixed schemes: blocks with data */
+    uint32_t *vr;                 /* verify mode: group offset recorded at write time */
 } Z2RZone;
 
 typedef struct Z2RPool {
@@ -106,6 +107,7 @@ typedef struct Z2R {
     uint32_t nch, nchip, npl, nblk, ppb; /* ppb = 16 KiB pages per block */
     uint32_t nplanes, nchips_total;
     uint64_t pg_bytes;
+    uint32_t lbasz;                      /* host LBA size, bytes */
     uint64_t zone_pages, nzones, zone_sectors;
     uint32_t nslots, zones_per_slot;
     uint64_t t_rd, t_wr, t_er;           /* ns */
@@ -139,6 +141,8 @@ typedef struct Z2R {
     Z2RHist e11;          /* ZSSG lookup time, ns x 16 (see z2r.c) */
     double tsc_per_ns;
     bool e11_on;
+    bool verify;
+    uint64_t verify_ok, verify_bad;
     uint64_t relabels;
     char *stats_path;
     QemuThread stats_thread;

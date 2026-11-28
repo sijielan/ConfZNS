@@ -1799,7 +1799,8 @@ static void zns_init(FemuCtrl *n, Error **errp)
         return;
     }
 
-    zns_init_zone_identify(n, ns, 0);
+    /* zone size goes into the LBA format extension of the format in use (was hard-coded 0) */
+    zns_init_zone_identify(n, ns, NVME_ID_NS_FLBAS_INDEX(ns->id_ns.flbas));
     znsssd_init(n);
     z2r_init(n);
 }

@@ -540,6 +540,13 @@ static bool locate(Z2R *z, Z2RZone *zn, uint64_t zi, uint64_t p, uint32_t *pid)
         } else {
             r = zssg_lookup(z, zn, p, &c);
         }
+        if (z->verify) {
+            if (zn->vr[p] == r) {
+                z->verify_ok++;
+            } else if (z->verify_bad++ < 20) {
+                Z2R_LOG("ZSSG verify mismatch zone %lu page %lu: lookup r=%lu, written r=%u", zi, p, r, zn->vr[p]);
+            }
+        }
         if (r >= zn->g[c].wp) {
             return false;
         }
@@ -553,7 +560,7 @@ static bool locate(Z2R *z, Z2RZone *zn, uint64_t zi, uint64_t p, uint32_t *pid)
 uint64_t z2r_read(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
 {
     Z2R *z = n->z2r;
-    uint64_t spp = z->pg_bytes / 512;
+    uint64_t spp = z->pg_bytes / z->lbasz;
     uint64_t s = slba, end = slba + nlb;
     int nops = 0;
     uint32_t slot = 0;
@@ -565,7 +572,7 @@ uint64_t z2r_read(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
         Z2RZone *zn = zone_of(z, s, &off);
         uint64_t p = off / spp;
         uint64_t pe = umin(end, s - off % spp + spp);  /* end of this page */
-        uint32_t bytes = (pe - s) * 512;
+        uint32_t bytes = (pe - s) * z->lbasz;
         zi = zn - z->zones;
         slot = zn->slot;
         zn->R++;
@@ -593,7 +600,7 @@ uint64_t z2r_read(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
 uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
 {
     Z2R *z = n->z2r;
-    uint64_t spp = z->pg_bytes / 512;
+    uint64_t spp = z->pg_bytes / z->lbasz;
     uint64_t off;
     Z2RZone *zn = zone_of(z, slba, &off);
     uint64_t zi = zn - z->zones;
@@ -609,7 +616,7 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
         st->zones_nonempty_now++;
         st->zones_nonempty_peak = umax(st->zones_nonempty_peak, st->zones_nonempty_now);
     }
-    st->wr_bytes += (uint64_t)nlb * 512;
+    st->wr_bytes += (uint64_t)nlb * z->lbasz;
     for (uint64_t p = p0; p <= p1 && p < z->zone_pages; p++) {
         if (p >= zn->pages_started) {
             /* page starts now: its class is fixed here (label changes at page boundaries) */
@@ -640,6 +647,9 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
                     z2r_alloc_stripe(z, zn, c);
                 }
                 pid = stripe_blk(g, g->wp, z->ppb, &page) / z->nblk;
+                if (z->verify) {
+                    zn->vr[p] = g->wp;
+                }
                 g->wp++;
                 st->cls_pages[c]++;
             } else {
@@ -743,8 +753,8 @@ static void z2r_dump(Z2R *z)
     if (!f) {
         return;
     }
-    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f\n", qemu_clock_get_ns(QEMU_CLOCK_REALTIME),
-            z->relabels, z->tsc_per_ns);
+    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu\n",
+            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad);
     for (uint32_t s = 0; s < z->nslots; s++) {
         Z2RSlotStats *st = &z->slot[s];
         char pfx[32];
@@ -820,11 +830,8 @@ int z2r_init(FemuCtrl *n)
         n->z2r = NULL;
         return 0;
     }
-    if (lbasz != 512) {
-        Z2R_LOG("only 512 B LBAs are supported (got %u)", lbasz);
-        abort();
-    }
     z = n->z2r = g_new0(Z2R, 1);
+    z->lbasz = lbasz;
     z->scheme = n->z2r_scheme;
     z->nch = n->z2r_nch;
     z->nchip = n->z2r_nchip;
@@ -835,7 +842,7 @@ int z2r_init(FemuCtrl *n)
     z->nplanes = z->nch * z->nchip * z->npl;
     z->nchips_total = z->nch * z->nchip;
     z->zone_sectors = n->zone_size;
-    z->zone_pages = n->zone_size * 512 / z->pg_bytes;
+    z->zone_pages = n->zone_size * lbasz / z->pg_bytes;
     z->nzones = n->num_zones;
     z->nslots = n->z2r_nslots;
     z->zones_per_slot = z->nzones / z->nslots;
@@ -855,6 +862,7 @@ int z2r_init(FemuCtrl *n)
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
+    z->verify = n->z2r_verify;
 
     uint64_t phys = (uint64_t)z->nplanes * z->nblk * z->ppb * z->pg_bytes;
     uint64_t logical = (uint64_t)n->memsz * MiB;
@@ -924,6 +932,9 @@ int z2r_init(FemuCtrl *n)
         zn->ckpt = g_malloc0(sizeof(*zn->ckpt) * (z->zone_pages / z->ckpt_c + 1));
         zn->label = zone_default_label(z, zn);
         zn->last_label = -1;
+        if (z->verify) {
+            zn->vr = g_new0(uint32_t, z->zone_pages);
+        }
         for (int c = 0; c < Z2R_NCLASS; c++) {
             bool hot = (c == Z2R_HW || c == Z2R_HR);
             zn->g[c].k = (z->scheme == Z2R_SCH_Z2R) ? (hot ? z->k_hot : z->k_cold) : z->ezns_s;

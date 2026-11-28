@@ -9,7 +9,8 @@ window = snap_w0 .. snap_w1), so host reclamation I/O counts toward its tenant.
 """
 import json, os, re, sys, glob
 
-FOOTPRINT_MIB = dict(W1=2048, R1=4096, M1=200, M2=300, M3=1024, M4=4096, M5=512, M6=2048)
+FOOTPRINT_MIB = dict(W1=2048, R1=4096, M1=200, M2=300, M3=1024, M4=4096, M5=512, M6=2048,
+                     RD1=520, RD2=400, WR1=200, WR2=160)
 CLS = ['HW', 'CW', 'HR', 'CR']
 
 

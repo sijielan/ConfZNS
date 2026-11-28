@@ -57,6 +57,8 @@ def setup(args):
     zs = zone_sectors()
     sh('sudo umount /mnt/t* 2>/dev/null; sudo dmsetup remove_all', check=False)
     sh('sudo sysctl -q -w kernel.randomize_va_space=0')
+    # zoned writes must reach the device in order: mq-deadline's zone write lock does that
+    sh('echo mq-deadline | sudo tee /sys/block/nvme0n1/queue/scheduler >/dev/null')
     for slot, wl in parse_mix(args.mix):
         nz = args.nz
         sh(f'echo "0 {nz * zs} linear /dev/nvme0n1 {slot * args.zps * zs}" | sudo dmsetup create zt{slot}')
@@ -176,7 +178,7 @@ def load(args):
         w = WL[name]
         log = open(f'{OUT}/load{slot}.log', 'w')
         if w['kind'] == 'db' and w['load']:
-            cmd = db_cmd(slot, w, w['load'], extra='--disable_wal=1')
+            cmd = db_cmd(slot, dict(w, threads=1), w['load'], extra='--disable_wal=1')
         elif w['kind'] == 'fio':
             cmd = f'fio --name=pre --filename={mnt(slot)}/fio.dat --size={w["fp"]}m --rw=write --bs=1m --direct=1'
         else:
@@ -243,6 +245,9 @@ def wait(args):
         if os.path.exists(f'/proc/{pid}'):
             os.killpg(pid, signal.SIGTERM)
     res = {}
+    if 'fio4' in procs:
+        print('fio4 done')
+        return
     for slot, (name, pid) in procs.items():
         w = WL[name]
         if w['kind'] == 'db':
@@ -254,7 +259,49 @@ def wait(args):
         res[slot] = dict(tenant=name, **r)
     json.dump(res, open(f'{OUT}/app.json', 'w'), indent=1)
     sh(f'sudo cat /sys/kernel/debug/f2fs/status > {OUT}/f2fs_status.txt', check=False)
+    sh(f'sudo dmesg > {OUT}/dmesg.txt; free -m > {OUT}/free.txt; cat /proc/diskstats > {OUT}/diskstats.txt', check=False)
     print(json.dumps(res))
+
+
+# ---------------------------------------------------------------- raw-zone fio tenants
+# Characterization tenants (paper Sec. III): readers issue 4 KiB random reads over their
+# footprint, writers write their zones sequentially (1 MiB, QD1) and wrap around (fio resets).
+# A cold tenant is rate-limited to RATE_FRAC of the hot tenant's rate measured alone.
+#   tenants.py fio4 --spec R:520:hot,R:400:cold,W:200:hot,W:160:cold --dur 120 [--qd 32]
+#                   [--rrate IOPS] [--wrate MiBps] [--zps 32]
+def fio4(args):
+    zs = zone_sectors() * 512
+    lines = ['[global]', 'filename=/dev/nvme0n1', 'ioengine=io_uring', 'direct=1', 'zonemode=zbd',
+             'time_based=1', f'runtime={args.dur}', f'ramp_time={args.ramp}', 'randseed=1',
+             'lat_percentiles=1', 'percentile_list=50:99:99.9:99.99', '']
+    fill = ['[global]', 'filename=/dev/nvme0n1', 'ioengine=io_uring', 'direct=1', 'zonemode=zbd', '']
+    for slot, item in enumerate(args.spec.split(',')):
+        kind, fp, heat = item.split(':')
+        fp = int(fp)
+        off = slot * args.zps * zs
+        nz = max(1, -(-fp * 1048576 // zs))
+        sh(f'sudo blkzone reset -o {off // 512} -c {args.zps} /dev/nvme0n1')
+        if kind == 'R':
+            fill += [f'[fill{slot}]', 'rw=write', 'bs=1m', 'iodepth=1', f'offset={off}', f'size={nz * zs}', '']
+            lines += [f'[t{slot}]', 'new_group', 'rw=randread', 'bs=4k', f'iodepth={args.qd}', f'offset={off}',
+                      f'size={fp}m']
+            if heat == 'cold':
+                lines.append(f'rate_iops={args.rrate}')
+        else:
+            lines += [f'[t{slot}]', 'new_group', 'rw=write', 'bs=1m', 'iodepth=1', f'offset={off}',
+                      f'size={nz * zs}']
+            if heat == 'cold':
+                lines.append(f'rate={args.wrate}m')
+        lines.append('')
+    os.makedirs(OUT, exist_ok=True)
+    if any(x.startswith('[fill') for x in fill):
+        open(f'{OUT}/fill.fio', 'w').write('\n'.join(fill))
+        sh(f'sudo fio {OUT}/fill.fio > {OUT}/fill.log')
+    open(f'{OUT}/fio4.fio', 'w').write('\n'.join(lines))
+    p = subprocess.Popen(f'exec sudo fio --output-format=json --output={OUT}/fio4.json {OUT}/fio4.fio > {OUT}/fio4.log 2>&1',
+                         shell=True, start_new_session=True)
+    json.dump({'fio4': ['fio4', p.pid]}, open(f'{OUT}/pids.json', 'w'))
+    print('started fio4')
 
 
 def main():
@@ -265,8 +312,13 @@ def main():
     ap.add_argument('--nz', type=int, default=32)
     ap.add_argument('--dur', type=int, default=150)
     ap.add_argument('--timeout', type=int, default=600)
+    ap.add_argument('--spec', default='')
+    ap.add_argument('--qd', type=int, default=32)
+    ap.add_argument('--ramp', type=int, default=0)
+    ap.add_argument('--rrate', type=int, default=20000)
+    ap.add_argument('--wrate', type=int, default=64)
     a = ap.parse_args()
-    dict(setup=setup, load=load, start=start, wait=wait)[a.cmd](a)
+    dict(setup=setup, load=load, start=start, wait=wait, fio4=fio4)[a.cmd](a)
 
 
 if __name__ == '__main__':
