@@ -256,6 +256,8 @@ def wait(args):
             r = parse_fio(f'{OUT}/fio{slot}.json')
         else:
             r = parse_fb(f'{OUT}/run{slot}.log')
+        du = sh(f'sudo du -sm {mnt(slot)}', check=False).split()
+        r['footprint_mib'] = int(du[0]) if du else None
         res[slot] = dict(tenant=name, **r)
     json.dump(res, open(f'{OUT}/app.json', 'w'), indent=1)
     sh(f'sudo cat /sys/kernel/debug/f2fs/status > {OUT}/f2fs_status.txt', check=False)

@@ -217,7 +217,64 @@ def geo_table(exp, schemes, mixes, base='BL-C'):
     return out
 
 
+def print_reductions(exp, schemes, mixes, base='BL-B'):
+    print(f'\n#### {exp}: latency reduction of per-tenant mean latency vs {base}\n')
+    print('| scheme | op | max reduction (mix, tenant) | mean reduction | n |')
+    print('|---|---|---|---|---|')
+    for s in schemes:
+        r = reductions(exp, s, mixes, base)
+        for op, v in r.items():
+            m = v['max']
+            print(f'| {s} | {op} | {m[0]:.1f}% ({m[1]} {m[2]}) | {v["mean"]:.1f}% | {v["n"]} |')
+
+
+def section(title):
+    print(f'\n### {title}\n')
+
+
 if __name__ == '__main__':
-    exp = sys.argv[2] if len(sys.argv) > 2 else 'main'
-    M = ['4C1', '4C2', '4C3', '4C4', '4C5', '4C6']
-    lat_table(exp, ['BL-C', 'BL-B', 'Z2R'], M)
+    M6 = ['4C1', '4C2', '4C3', '4C4', '4C5', '4C6']
+    M3 = ['4C1', '4C3', '4C5']
+    what = sys.argv[2] if len(sys.argv) > 2 else 'all'
+    R = runs('main')
+    zs = sorted({s for (s, m) in R if s.startswith('Z2R')})
+    if what in ('all', 'main'):
+        section('Main comparison (6 four-tenant mixes)')
+        lat_table('main', ['BL-C', 'BL-B'] + zs, M6)
+        print_reductions('main', ['BL-C'] + zs, M6)
+        g = geo_table('main', ['BL-B'] + zs + ['CP', 'PL'], M6)
+        print('\nGeometric mean of per-tenant latency relative to BL-C (all ops, 6 mixes): ' +
+              ', '.join(f'{k} {v:.2f}' for k, v in g.items()))
+        tail_table('main', ['BL-C', 'BL-B'] + zs, M6)
+        util_table('main', ['BL-C', 'BL-B'] + zs, M6)
+        tput_table('main', ['BL-C', 'BL-B'] + zs, M6)
+    if what in ('all', 'gran'):
+        section('All granularities on 4C3')
+        lat_table('main', ['BL-C', 'CP', 'PL', 'BL-B'] + zs, ['4C3'], title='4C3 granularities')
+        util_table('main', ['BL-C', 'CP', 'PL', 'BL-B'] + zs, ['4C3'])
+    if what in ('all', 'alone'):
+        section('Isolation: slowdown vs running alone')
+        slowdown_table('main', 'alone', ['BL-C', 'BL-B', 'Z2R'], M6)
+        lat_table('alone', ['BL-C', 'BL-B', 'Z2R'], ['W1', 'R1', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6'], title='alone runs')
+    if what in ('all', 'tput'):
+        section('Throughput vs number of co-running tenants')
+        tput_table('tput', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online'], ['M1', 'W1', '2C3', '2C4', '3C3', '3C4'])
+        tput_table('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online'], ['4C2', '4C4'])
+    if what in ('all', 'alt'):
+        section('Alternatives (MU4, MU8, eZNS*, eZNS*+M) on 4C1/4C3/4C5')
+        sch = ['BL-C', 'BL-B', 'Z2R', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M']
+        g = geo_table('main', sch, M3)
+        print('| scheme | latency geomean vs BL-C | mean utilization % |')
+        print('|---|---|---|')
+        for s2 in sch:
+            us = [v for m in M3 for v in util(R.get((s2, m), [])).values()]
+            print(f'| {s2} | {g[s2]:.2f} | {fmt(st.mean(us), 1) if us else "–"} |')
+        lat_table('main', sch, M3, title='alternatives')
+    if what in ('all', 'charac'):
+        section('Characterization (raw-zone fio tenants)')
+        C = runs('charac')
+        for m in ['FH4', 'FH2', 'FH1', 'FC4']:
+            lat_table('charac', ['BL-C', 'CP', 'PL', 'BL-B'], [m], base='BL-C', title=f'characterization {m}')
+            tail_table('charac', ['BL-C', 'CP', 'PL', 'BL-B'], [m])
+        lat_table('charac', ['BL-C@indep', 'CP@indep', 'PL@indep', 'BL-B@indep'], ['FH4'], base='BL-C@indep',
+                  title='FH4 with independent-plane reads')

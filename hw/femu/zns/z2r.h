@@ -119,6 +119,7 @@ typedef struct Z2R {
     uint32_t ckpt_c;
     uint64_t tick_ns;
     uint32_t hot_pct;
+    uint32_t rd_pct;                     /* read-dominant if R*100 >= rd_pct*A */
     uint32_t pack, mu;
     int8_t offline_label[Z2R_MAX_SLOTS];
     bool ha_rd[Z2R_MAX_SLOTS];           /* eZNS*+M: slot is read-dominant */

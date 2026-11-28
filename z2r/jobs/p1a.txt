@@ -1,0 +1,20 @@
+charac BL-C FH4 1
+charac CP FH4 1
+charac PL FH4 1
+charac BL-B FH4 1
+charac BL-C FH2 1
+charac CP FH2 1
+charac PL FH2 1
+charac BL-B FH2 1
+charac BL-C FH1 1
+charac CP FH1 1
+charac PL FH1 1
+charac BL-B FH1 1
+charac BL-C FC4 1
+charac CP FC4 1
+charac PL FC4 1
+charac BL-B FC4 1
+charac BL-C FH4 1 VTAG=indep INDEP=1
+charac CP FH4 1 VTAG=indep INDEP=1
+charac PL FH4 1 VTAG=indep INDEP=1
+charac BL-B FH4 1 VTAG=indep INDEP=1

@@ -63,7 +63,8 @@ if [[ $SID == 5 || $SID == 8 ]] && [[ $ONLINE == 0 ]]; then
 fi
 [[ $SID == 8 ]] && LABELS=${LABELS:-$(cat "$ROOT/labels/$GEOM/$MIX.txt" 2>/dev/null)}
 
-RUN_DIR="$ROOT/$EXP/$SCHEME/$MIX/r$REP"
+# VTAG names a parameter variant: results go to <SCHEME>@<VTAG>
+RUN_DIR="$ROOT/$EXP/${SCHEME}${VTAG:+@$VTAG}/$MIX/r$REP"
 if [[ -f $RUN_DIR/status && $(cat "$RUN_DIR/status") == ok && -z ${FORCE:-} ]]; then echo "skip $RUN_DIR"; exit 0; fi
 mkdir -p "$RUN_DIR" && cd "$RUN_DIR" || exit 1
 rm -rf status samples out; mkdir -p samples
@@ -72,6 +73,7 @@ mem_avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
 cat > config.env <<EOF
 EXP=$EXP
 SCHEME=$SCHEME
+VTAG=${VTAG:-}
 MIX=$MIX
 TENANTS="$T"
 REP=$REP
@@ -83,7 +85,7 @@ ONLINE=$ONLINE
 PACK=$PACK
 MU=$MU
 LABELS=${LABELS:-}
-EXTRA="INDEP=${INDEP:-0} KHOT=${KHOT:-4} KCOLD=${KCOLD:-4} CKPT=${CKPT:-1024} TICK_MS=${TICK_MS:-5000} HOT_PCT=${HOT_PCT:-150} INHERIT=${INHERIT:-0} E11=${E11:-0} RD_US=${RD_US:-60} WR_US=${WR_US:-600} ER_US=${ER_US:-6000}"
+EXTRA="INDEP=${INDEP:-0} KHOT=${KHOT:-4} KCOLD=${KCOLD:-4} CKPT=${CKPT:-1024} TICK_MS=${TICK_MS:-5000} HOT_PCT=${HOT_PCT:-150} INHERIT=${INHERIT:-0} RD_PCT=${RD_PCT:-100} E11=${E11:-0} RD_US=${RD_US:-60} WR_US=${WR_US:-600} ER_US=${ER_US:-6000}"
 GIT_REV=$(git -C "$HERE" rev-parse --short HEAD)$(git -C "$HERE" diff --quiet HEAD -- ../hw/femu || echo -dirty)
 HOST_LOAD="$(cut -d' ' -f1-3 /proc/loadavg)"
 STARTED=$(date -Is)
@@ -131,7 +133,7 @@ sleep "$WARM"
 cp z2r_stats.txt snap_w0.txt
 for k in $(seq 5 5 "$MEAS"); do sleep 5; cp z2r_stats.txt "samples/s$k.txt"; done
 cp z2r_stats.txt snap_w1.txt
-vssh "python3 tenants.py wait --timeout 900" > app.log 2>&1
+vssh "python3 tenants.py wait --timeout ${WAIT_TIMEOUT:-60}" > app.log 2>&1
 scp -q -r "${SSH_OPTS[@]}" -P "$PORT" femu@127.0.0.1:out ./out 2>/dev/null
 t2=$(date +%s)
 vssh 'sudo poweroff' 2>/dev/null

@@ -87,14 +87,14 @@ def load_cfg(run):
     return cfg
 
 
-def classify(slots, rates, hot_pct=100):
+def classify(slots, rates, hot_pct=100, rd_pct=100):
     """offline labels: read-dominant if R >= A, hot if the access rate exceeds hot_pct% of the mean"""
     act = [s for s in slots if rates[s][0] + rates[s][1] > 0]
     mean = sum(rates[s][0] + rates[s][1] for s in act) / max(1, len(act))
     lab = {}
     for s in slots:
         r, a = rates[s]
-        rd = r >= a
+        rd = r * 100 >= rd_pct * a
         hot = (r + a) * 100 > hot_pct * mean
         lab[s] = ('H' if hot else 'C') + ('R' if rd else 'W')
     return lab
@@ -146,7 +146,9 @@ def run(rd):
             held = sum(x['slots'][s]['zones_now'] for x in snaps) / len(snaps) * zone_mib
         else:
             held = sum(x['slots'][s]['blocks_now'] for x in snaps) / len(snaps) * 8
-        util = 100.0 * FOOTPRINT_MIB.get(t, 0) / held if held else float('nan')
+        fp = (app.get(str(s), {}).get('footprint_mib') or FOOTPRINT_MIB.get(t, 0))
+        util = 100.0 * fp / held if held else float('nan')
+        tsum['footprint_mib'] = fp
         urows.append(f'{t},{util:.2f},{held:.0f}')
         tsum['held_mib'] = held
         tsum['util_pct'] = util

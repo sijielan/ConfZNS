@@ -720,6 +720,7 @@ static Property femu_props[] = {
     DEFINE_PROP_UINT32("z2r_pack", FemuCtrl, z2r_pack, 1),
     DEFINE_PROP_UINT32("z2r_mu", FemuCtrl, z2r_mu, 4),
     DEFINE_PROP_UINT32("z2r_nslots", FemuCtrl, z2r_nslots, 4),
+    DEFINE_PROP_UINT32("z2r_rd_pct", FemuCtrl, z2r_rd_pct, 100),
     DEFINE_PROP_STRING("z2r_labels", FemuCtrl, z2r_labels),
     DEFINE_PROP_STRING("z2r_stats", FemuCtrl, z2r_stats),
     DEFINE_PROP_UINT32("namespaces", FemuCtrl, num_namespaces, 1),

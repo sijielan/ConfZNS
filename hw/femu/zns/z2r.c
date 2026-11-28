@@ -357,7 +357,7 @@ static void monitor_tick(Z2R *z, uint64_t now)
             if (!a) {
                 continue;
             }
-            bool rd = zn->R >= zn->A;
+            bool rd = zn->R * 100 >= (uint64_t)z->rd_pct * zn->A;
             bool hot = a * 100 * nact > (uint64_t)z->hot_pct * sum;
             int l = rd ? (hot ? Z2R_HR : Z2R_CR) : (hot ? Z2R_HW : Z2R_CW);
             if (l != zn->label) {
@@ -859,6 +859,7 @@ int z2r_init(FemuCtrl *n)
     z->ckpt_c = n->z2r_ckpt;
     z->tick_ns = n->z2r_tick_ms * 1000000ULL;
     z->hot_pct = n->z2r_hot_pct;
+    z->rd_pct = n->z2r_rd_pct ? n->z2r_rd_pct : 100;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
