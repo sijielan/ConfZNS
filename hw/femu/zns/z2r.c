@@ -310,7 +310,30 @@ static void z2r_alloc_stripe(Z2R *z, Z2RZone *zn, int c)
 {
     Z2RGroup *g = &zn->g[c];
     uint32_t stripe[256];
-    uint32_t k = g->k;
+    uint32_t k;
+    if (z->adaptk && z->scheme == Z2R_SCH_Z2R && g->nst) {
+        /* the previous stripe is full: if it filled within 3x the time its k planes need to
+         * program one block each in parallel, the group is bandwidth-bound -> widen; if it took
+         * more than 12x, it is slow -> narrow (less capacity slack) */
+        uint64_t dt = z->now - g->st_t0, ideal = (uint64_t)z->ppb * z->t_wr;
+        if (dt < 3 * ideal && g->k < z->k_hot) {
+            g->k = g->k * 2 > z->k_hot ? z->k_hot : g->k * 2;
+            z->k_grow++;
+        } else if (dt > 12 * ideal && g->k > z->k_cold) {
+            g->k = g->k / 2 < z->k_cold ? z->k_cold : g->k / 2;
+            z->k_shrink++;
+        }
+    }
+    k = g->k;
+    if (g->nst == g->stcap) {
+        g->stcap = g->stcap ? g->stcap * 2 : 8;
+        g->st = g_renew(Z2RStripe, g->st, g->stcap);
+    }
+    g->st[g->nst].r0 = g->wp;
+    g->st[g->nst].b0 = g->nblk;
+    g->st[g->nst].k = k;
+    g->nst++;
+    g->st_t0 = z->now;
     for (uint32_t i = 0; i < k; i++) {
         int pid;
         if (z->scheme == Z2R_SCH_Z2R) {
@@ -329,12 +352,22 @@ static void z2r_alloc_stripe(Z2R *z, Z2RZone *zn, int c)
     z->slot[zn->slot].blocks_peak = umax(z->slot[zn->slot].blocks_peak, z->slot[zn->slot].blocks_now);
 }
 
+/* group offset r -> block: binary search of the stripe table, then the stripe arithmetic */
 static inline uint32_t stripe_blk(Z2RGroup *g, uint64_t r, uint32_t ppb, uint32_t *page)
 {
-    uint64_t kp = (uint64_t)g->k * ppb;
-    uint64_t s = r / kp, w = r % kp;
-    *page = w / g->k;
-    return g->blk[s * g->k + w % g->k];
+    uint32_t lo = 0, hi = g->nst;
+    while (hi - lo > 1) {
+        uint32_t mid = (lo + hi) / 2;
+        if (g->st[mid].r0 <= r) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Z2RStripe *s = &g->st[lo];
+    uint64_t w = r - s->r0;
+    *page = w / s->k;
+    return g->blk[s->b0 + w % s->k];
 }
 
 static inline bool dynamic_scheme(Z2R *z)
@@ -660,7 +693,7 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
                 int c = tag_get(zn, p);
                 Z2RGroup *g = &zn->g[c];
                 uint32_t page;
-                if (g->wp % ((uint64_t)g->k * z->ppb) == 0) {
+                if (g->nst == 0 || g->wp == g->st[g->nst - 1].r0 + (uint64_t)g->st[g->nst - 1].k * z->ppb) {
                     z2r_alloc_stripe(z, zn, c);
                 }
                 pid = stripe_blk(g, g->wp, z->ppb, &page) / z->nblk;
@@ -713,6 +746,7 @@ uint64_t z2r_reset(FemuCtrl *n, uint32_t zidx, uint64_t now)
             st->erases += g->nblk;
             g->nblk = 0;
             g->wp = 0;
+            g->nst = 0;
         }
     } else {
         /* erase every block that holds data of this zone */
@@ -771,8 +805,8 @@ static void z2r_dump(Z2R *z)
     if (!f) {
         return;
     }
-    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu\n",
-            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks);
+    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu k_grow %lu k_shrink %lu\n",
+            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks, z->k_grow, z->k_shrink);
     for (uint32_t s = 0; s < z->nslots; s++) {
         Z2RSlotStats *st = &z->slot[s];
         char pfx[32];
@@ -879,6 +913,7 @@ int z2r_init(FemuCtrl *n)
     z->hot_pct = n->z2r_hot_pct;
     z->rd_pct = n->z2r_rd_pct ? n->z2r_rd_pct : 100;
     z->elastic = n->z2r_elastic;
+    z->adaptk = n->z2r_adaptk;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;

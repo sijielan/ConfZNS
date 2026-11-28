@@ -11,7 +11,7 @@ while true; do
 		seen[$st]=1; n=$((n + 1))
 		s=$(cat "$st")
 		[[ $s != ok ]] && echo "FAIL ${st%/status}: $s"
-		(( n % 10 == 0 )) && echo "progress: $n new runs finished; last ${st%/status}"
+		(( n % 5 == 0 )) && echo "progress: $n new runs finished; last ${st%/status}"
 	done
 	grep -q 'batch done' "$L" && { echo "BATCH DONE ($n runs)"; exit 0; }
 	sleep 20

@@ -67,11 +67,20 @@ typedef struct Z2RSlotStats {
     uint64_t buf_hits;
 } Z2RSlotStats;
 
+typedef struct Z2RStripe {
+    uint64_t r0;        /* first group offset in this stripe */
+    uint32_t b0;        /* index of its first block in Z2RGroup.blk */
+    uint32_t k;         /* width */
+} Z2RStripe;
+
 typedef struct Z2RGroup {
     uint32_t *blk;      /* global block ids, stripe-ordered */
     uint32_t nblk, cap;
-    uint32_t k;         /* stripe width of this group */
+    uint32_t k;         /* width of the next stripe */
     uint64_t wp;        /* pages in this group */
+    Z2RStripe *st;      /* stripe table (a handful of entries per group, not per page) */
+    uint32_t nst, stcap;
+    uint64_t st_t0;     /* when the current stripe was allocated */
 } Z2RGroup;
 
 typedef struct Z2RZone {
@@ -121,6 +130,8 @@ typedef struct Z2R {
     uint32_t hot_pct;
     uint32_t rd_pct;                     /* read-dominant if R*100 >= rd_pct*A */
     bool elastic;                        /* elastic Layer 1: use the other side while it is idle */
+    bool adaptk;                         /* stripe width follows the group's write rate, k_cold..k_hot */
+    uint64_t k_grow, k_shrink;           /* stripes widened / narrowed */
     bool side_static[2];                 /* offline: side 0 (write) / 1 (read) has a labeled tenant */
     uint64_t side_last[2];               /* online: last program of a page whose class is on the side */
     uint64_t now;                        /* time of the command being processed */
