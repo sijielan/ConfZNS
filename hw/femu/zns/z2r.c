@@ -279,7 +279,9 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
     /* elastic Layer 1: while no class of the other side is being written, stripes alternate
      * between the two sides, so a read-only (or write-only) mix still uses every chip */
     uint32_t unit = z->mporder ? ns / z->npl : ns;   /* alternate whole chips under mporder */
-    if (z->elastic2 && z->l2chip) {
+    if (z->elastic2 && z->l2chip && (z->elastic2_all || c == Z2R_HW || c == Z2R_HR)) {
+        /* elastic3 (elastic2_all off): only hot classes rotate over idle pools; cold classes keep
+         * the one-pool rule below, so light tenants stay isolated */
         /* rotate the stripe over the own pool and every idle pool, so one or two tenants still
          * spread over all chips; busy pools are never borrowed from (Borrow handles exhaustion) */
         int cand[4], nc = 0;
@@ -1155,7 +1157,8 @@ int z2r_init(FemuCtrl *n)
     z->propcols = n->z2r_propcols;
     z->ogroup = n->z2r_ogroup;
     z->rstaware = n->z2r_rstaware;
-    z->elastic2 = n->z2r_elastic2;
+    z->elastic2 = n->z2r_elastic2 || n->z2r_elastic3;
+    z->elastic2_all = n->z2r_elastic2;
     z->gRst = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);
