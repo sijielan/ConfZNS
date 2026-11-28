@@ -239,7 +239,8 @@ static void zns_init_zoned_state(NvmeNamespace *ns)
         }
         zone->d.zt = NVME_ZONE_TYPE_SEQ_WRITE;
 #if MK_ZONE_CONVENTIONAL
-        if( (i & (UINT32_MAX << MK_ZONE_CONVENTIONAL)) == 0){
+        /* Z2R runs on a stock guest kernel, which rejects conventional zones */
+        if (!n->z2r_scheme && (i & (UINT32_MAX << MK_ZONE_CONVENTIONAL)) == 0) {
             zone->d.zt = NVME_ZONE_TYPE_CONVENTIONAL;}
 #endif
         zns_set_zone_state(zone, NVME_ZONE_STATE_EMPTY);
@@ -482,7 +483,7 @@ static uint16_t zns_check_zone_write(FemuCtrl *n, NvmeNamespace *ns,
             
             status = NVME_ZONE_INVALID_WRITE;   
 #if MK_ZONE_CONVENTIONAL
-            if( (zidx < ( 1 << MK_ZONE_CONVENTIONAL)) ){
+            if (!n->z2r_scheme && (zidx < ( 1 << MK_ZONE_CONVENTIONAL))) {
                 //zidx & (UINT32_MAX << 3) == 0 //2^3 convs
                 //(zidx == 0) || (zidx == 1) || (zidx == 2) || (zidx == 3)
                 //NVME_ZONE_TYPE_CONVENTIONAL;
@@ -776,6 +777,13 @@ static uint16_t zns_reset_zone(NvmeNamespace *ns, NvmeZone *zone,
         return NVME_ZONE_INVAL_TRANSITION;
     }
 
+    if (ns->ctrl->z2r) {
+        FemuCtrl *n = ns->ctrl;
+        int64_t done = req->stime + z2r_reset(n, zone - n->zone_array, req->stime);
+        if (done > req->expire_time) {
+            req->expire_time = done;
+        }
+    }
     zns_aio_zone_reset_cb(req, zone);
 
     return NVME_SUCCESS;
@@ -995,9 +1003,10 @@ static uint16_t zns_zone_mgmt_send(FemuCtrl *n, NvmeRequest *req)
         }
         *resets = 1;
         status = zns_do_zone_op(ns, zone, proc_mask, zns_reset_zone, req);
-        req->expire_time += zns_advance_status(n, ns, cmd, req);
+        if (!n->z2r) {
+            req->expire_time += zns_advance_status(n, ns, cmd, req);
+        }
         (*resets)--;
-        femu_err("zone reset    action:%c   slba:%ld     zone_idx:%d    req->expire_time(%lu) - req->stime(%lu):%lu\n",action, req->slba ,zone_idx,req->expire_time,req->stime,(req->expire_time - req->stime));
         return NVME_SUCCESS;
     case NVME_ZONE_ACTION_OFFLINE:
         if (all) {
@@ -1256,7 +1265,11 @@ static uint16_t zns_do_write(FemuCtrl *n, NvmeRequest *req, bool append,
             goto err;
         }
         
-        req->expire_time += zns_advance_status(n,ns,&req->cmd,req);
+        if (n->z2r) {
+            req->expire_time += z2r_write(n, slba, nlb, req->stime);
+        } else {
+            req->expire_time += zns_advance_status(n,ns,&req->cmd,req);
+        }
         backend_rw(n->mbe, &req->qsg, &data_offset, req->is_write);
     }
     zns_finalize_zoned_write(ns, req, false);
@@ -1596,9 +1609,12 @@ static uint16_t zns_read(FemuCtrl *n, NvmeNamespace *ns, NvmeCmd *cmd,
             goto err;
         }
     }
-    femu_err("read success?? slba %lu\n",slba);
     data_offset = zns_l2b(ns, slba);
-    req->expire_time += zns_advance_status(n,ns,cmd,req);
+    if (n->z2r) {
+        req->expire_time += z2r_read(n, slba, nlb, req->stime);
+    } else {
+        req->expire_time += zns_advance_status(n,ns,cmd,req);
+    }
     /*PCI latency model here*/
 
 #if PCIe_TIME_SIMULATION
@@ -1687,8 +1703,11 @@ static uint16_t zns_write(FemuCtrl *n, NvmeNamespace *ns, NvmeCmd *cmd,
         goto err;
     }
     //sigqueue(156764, SIGRTMIN);
-    //femu_err("PROFILING zns_write %lu\n", (req->expire_time -req->stime));
-    req->expire_time += zns_advance_status(n,ns,cmd,req);
+    if (n->z2r) {
+        req->expire_time += z2r_write(n, slba, nlb, req->stime);
+    } else {
+        req->expire_time += zns_advance_status(n,ns,cmd,req);
+    }
     backend_rw(n->mbe, &req->qsg, &data_offset, req->is_write);
     zns_finalize_zoned_write(ns, req, false);
     //pthread_spin_unlock(&zone->w_ptr_lock);
@@ -1705,10 +1724,8 @@ static uint16_t zns_io_cmd(FemuCtrl *n, NvmeNamespace *ns, NvmeCmd *cmd,
 
     switch (cmd->opcode) {
     case NVME_CMD_READ:
-        femu_log("ZNS READ cmd->opcode %d %x\n",cmd->opcode, cmd->opcode);
         return zns_read(n, ns, cmd, req);
     case NVME_CMD_WRITE:
-        femu_log("ZNS WRITE cmd->opcode %d %x\n",cmd->opcode, cmd->opcode);
         return zns_write(n, ns, cmd, req);
         //else return zns_zone_append(n, req);
         //zns_write(n, ns, cmd, req);
@@ -1745,7 +1762,7 @@ static int zns_init_zone_cap(FemuCtrl *n)
 {
     n->zoned = true;
     n->zasl_bs = NVME_DEFAULT_MAX_AZ_SIZE;
-    n->zone_size_bs = NVME_DEFAULT_ZONE_SIZE;
+    n->zone_size_bs = n->zns_zone_mb ? (uint64_t)n->zns_zone_mb * MiB : NVME_DEFAULT_ZONE_SIZE;
     n->zone_cap_bs = 0;
     n->cross_zone_read = true;
     n->max_active_zones = 0;
@@ -1784,6 +1801,7 @@ static void zns_init(FemuCtrl *n, Error **errp)
 
     zns_init_zone_identify(n, ns, 0);
     znsssd_init(n);
+    z2r_init(n);
 }
 
 static void znsssd_init_params(FemuCtrl * n, struct zns_ssdparams *spp){

@@ -2,14 +2,14 @@
 
 /* Coperd: FEMU Memory Backend (mbe) for emulated SSD */
 
-int init_dram_backend(SsdDramBackend **mbe, int64_t nbytes)
+int init_dram_backend(SsdDramBackend **mbe, int64_t nbytes, bool do_mlock)
 {
     SsdDramBackend *b = *mbe = g_malloc0(sizeof(SsdDramBackend));
 
     b->size = nbytes;
     b->logical_space = g_malloc0(nbytes);
 
-    if (mlock(b->logical_space, nbytes) == -1) {
+    if (do_mlock && mlock(b->logical_space, nbytes) == -1) {
         femu_err("Failed to pin the memory backend to the host DRAM\n");
         g_free(b->logical_space);
         abort();

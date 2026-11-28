@@ -619,7 +619,7 @@ static void femu_realize(PCIDevice *pci_dev, Error **errp)
 
     bs_size = ((int64_t)n->memsz) * 1024 * 1024;
 
-    init_dram_backend(&n->mbe, bs_size);
+    init_dram_backend(&n->mbe, bs_size, n->mlock);
     n->mbe->femu_mode = n->femu_mode;
 
     n->completed = 0;
@@ -694,6 +694,33 @@ static void femu_exit(PCIDevice *pci_dev)
 static Property femu_props[] = {
     DEFINE_PROP_STRING("serial", FemuCtrl, serial),
     DEFINE_PROP_UINT32("devsz_mb", FemuCtrl, memsz, 1024), /* in MB */
+    DEFINE_PROP_BOOL("mlock", FemuCtrl, mlock, true),
+    DEFINE_PROP_UINT32("zns_zone_mb", FemuCtrl, zns_zone_mb, 0),
+    DEFINE_PROP_UINT8("z2r_scheme", FemuCtrl, z2r_scheme, 0),
+    DEFINE_PROP_UINT32("z2r_nch", FemuCtrl, z2r_nch, 4),
+    DEFINE_PROP_UINT32("z2r_nchip", FemuCtrl, z2r_nchip, 4),
+    DEFINE_PROP_UINT32("z2r_npl", FemuCtrl, z2r_npl, 4),
+    DEFINE_PROP_UINT32("z2r_nblk", FemuCtrl, z2r_nblk, 128),
+    DEFINE_PROP_UINT32("z2r_blk_mb", FemuCtrl, z2r_blk_mb, 8),
+    DEFINE_PROP_UINT32("z2r_rd_us", FemuCtrl, z2r_rd_us, 60),
+    DEFINE_PROP_UINT32("z2r_wr_us", FemuCtrl, z2r_wr_us, 600),
+    DEFINE_PROP_UINT32("z2r_er_us", FemuCtrl, z2r_er_us, 6000),
+    DEFINE_PROP_UINT32("z2r_xfer_mbps", FemuCtrl, z2r_xfer_mbps, 800),
+    DEFINE_PROP_BOOL("z2r_indep_plane", FemuCtrl, z2r_indep_plane, false),
+    DEFINE_PROP_BOOL("z2r_online", FemuCtrl, z2r_online, false),
+    DEFINE_PROP_BOOL("z2r_inherit", FemuCtrl, z2r_inherit, false),
+    DEFINE_PROP_BOOL("z2r_e11", FemuCtrl, z2r_e11, false),
+    DEFINE_PROP_UINT32("z2r_k_hot", FemuCtrl, z2r_k_hot, 4),
+    DEFINE_PROP_UINT32("z2r_k_cold", FemuCtrl, z2r_k_cold, 4),
+    DEFINE_PROP_UINT32("z2r_ezns_s", FemuCtrl, z2r_ezns_s, 16),
+    DEFINE_PROP_UINT32("z2r_ckpt", FemuCtrl, z2r_ckpt, 1024),
+    DEFINE_PROP_UINT32("z2r_tick_ms", FemuCtrl, z2r_tick_ms, 5000),
+    DEFINE_PROP_UINT32("z2r_hot_pct", FemuCtrl, z2r_hot_pct, 150),
+    DEFINE_PROP_UINT32("z2r_pack", FemuCtrl, z2r_pack, 1),
+    DEFINE_PROP_UINT32("z2r_mu", FemuCtrl, z2r_mu, 4),
+    DEFINE_PROP_UINT32("z2r_nslots", FemuCtrl, z2r_nslots, 4),
+    DEFINE_PROP_STRING("z2r_labels", FemuCtrl, z2r_labels),
+    DEFINE_PROP_STRING("z2r_stats", FemuCtrl, z2r_stats),
     DEFINE_PROP_UINT32("namespaces", FemuCtrl, num_namespaces, 1),
     DEFINE_PROP_UINT32("queues", FemuCtrl, num_io_queues, 16),
     DEFINE_PROP_UINT32("entries", FemuCtrl, max_q_ents, 0x7ff),

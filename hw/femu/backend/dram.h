@@ -24,7 +24,7 @@ typedef struct ZnsSsdDramBackend {
 
 
 
-int init_dram_backend(SsdDramBackend **mbe, int64_t nbytes);
+int init_dram_backend(SsdDramBackend **mbe, int64_t nbytes, bool do_mlock);
 void free_dram_backend(SsdDramBackend *);
 
 int backend_rw(SsdDramBackend *, QEMUSGList *, uint64_t *, bool);

@@ -1237,6 +1237,17 @@ typedef struct FemuCtrl {
 
     /* Coperd: ZNS FIXME */
     struct zns      *zns;   // for ZNS Latency emualting, Inhoinno
+    /* Z2R (see zns/z2r.h); z2r_scheme=0 keeps the original ConfZNS timing */
+    struct Z2R      *z2r;
+    uint32_t        zns_zone_mb;
+    uint8_t         z2r_scheme;
+    uint32_t        z2r_nch, z2r_nchip, z2r_npl, z2r_nblk, z2r_blk_mb;
+    uint32_t        z2r_rd_us, z2r_wr_us, z2r_er_us, z2r_xfer_mbps;
+    bool            z2r_indep_plane, z2r_online, z2r_inherit, z2r_e11, mlock;
+    uint32_t        z2r_k_hot, z2r_k_cold, z2r_ezns_s, z2r_ckpt, z2r_tick_ms, z2r_hot_pct;
+    uint32_t        z2r_pack, z2r_mu, z2r_nslots;
+    char            *z2r_labels;
+    char            *z2r_stats;
     QemuUUID        uuid;
     uint32_t        zasl_bs;
     uint8_t         zasl;

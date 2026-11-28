@@ -1,6 +1,7 @@
 #ifndef __FEMU_ZNS_H
 #define __FEMU_ZNS_H
 #include "../nvme.h"
+#include "z2r.h"
 
 #define _64KB   (64 * KiB)
 #define _16KB   (16 * KiB)
