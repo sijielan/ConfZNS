@@ -239,12 +239,28 @@ static int pool_next(Z2R *z, Z2RPool *pool, Z2RPool *opp, const uint32_t *stripe
 }
 
 /* pool order for class c: own pool, opposite hotness on the same side, then the other side */
+static inline int side_of(int c) { return c >= Z2R_HR; }   /* 0 write side, 1 read side */
+
+static bool side_idle(Z2R *z, int s)
+{
+    if (!z->online) {
+        return !z->side_static[s];
+    }
+    return z->now - z->side_last[s] > 2 * z->tick_ns;
+}
+
 static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, uint32_t k)
 {
     int order[4];
     int side_opp = c ^ 1;                 /* HW<->CW, HR<->CR */
     int other_same = (c + 2) % 4, other_opp = other_same ^ 1;
     order[0] = c; order[1] = side_opp; order[2] = other_same; order[3] = other_opp;
+    /* elastic Layer 1: while no class of the other side is being written, stripes alternate
+     * between the two sides, so a read-only (or write-only) mix still uses every chip */
+    if (z->elastic && (ns & 1) && side_idle(z, !side_of(c))) {
+        order[0] = other_same; order[1] = c; order[2] = other_opp; order[3] = side_opp;
+        z->elastic_picks++;
+    }
     for (int strict = 2; strict >= 0; strict--) {
         for (int i = 0; i < 4; i++) {
             int pc = order[i];
@@ -331,7 +347,7 @@ static inline bool dynamic_scheme(Z2R *z)
 static int zone_default_label(Z2R *z, Z2RZone *zn)
 {
     if (!z->online) {
-        return z->offline_label[zn->slot];
+        return z->offline_label[zn->slot] >= 0 ? z->offline_label[zn->slot] : Z2R_CW;
     }
     if (z->inherit && zn->last_label >= 0) {
         return zn->last_label;
@@ -610,6 +626,7 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
     uint64_t lat;
 
     monitor_maybe_tick(z, now);
+    z->now = now;
     if (zn->pages_started == 0 && p0 == 0) {
         /* zone (re)opened */
         zn->label = zone_default_label(z, zn);
@@ -647,6 +664,7 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
                     z2r_alloc_stripe(z, zn, c);
                 }
                 pid = stripe_blk(g, g->wp, z->ppb, &page) / z->nblk;
+                z->side_last[side_of(c)] = now;
                 if (z->verify) {
                     zn->vr[p] = g->wp;
                 }
@@ -753,8 +771,8 @@ static void z2r_dump(Z2R *z)
     if (!f) {
         return;
     }
-    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu\n",
-            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad);
+    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu\n",
+            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks);
     for (uint32_t s = 0; s < z->nslots; s++) {
         Z2RSlotStats *st = &z->slot[s];
         char pfx[32];
@@ -860,6 +878,7 @@ int z2r_init(FemuCtrl *n)
     z->tick_ns = n->z2r_tick_ms * 1000000ULL;
     z->hot_pct = n->z2r_hot_pct;
     z->rd_pct = n->z2r_rd_pct ? n->z2r_rd_pct : 100;
+    z->elastic = n->z2r_elastic;
     z->pack = n->z2r_pack ? n->z2r_pack : 1;
     z->mu = n->z2r_mu ? n->z2r_mu : 4;
     z->e11_on = n->z2r_e11;
@@ -879,7 +898,7 @@ int z2r_init(FemuCtrl *n)
     }
     /* offline labels, one per slot: "HW/CR/HR/CW" (QEMU -device options cannot contain commas) */
     for (uint32_t s = 0; s < Z2R_MAX_SLOTS; s++) {
-        z->offline_label[s] = Z2R_CW;
+        z->offline_label[s] = -1;        /* no tenant */
     }
     if (n->z2r_labels) {
         const char *p = n->z2r_labels;
@@ -887,6 +906,7 @@ int z2r_init(FemuCtrl *n)
             int c = parse_class(p);
             if (c >= 0) {
                 z->offline_label[s] = c;
+                z->side_static[side_of(c)] = true;
                 z->ha_rd[s] = (c == Z2R_HR || c == Z2R_CR);
             }
             while (*p && *p != ',' && *p != '/' && *p != ':') {

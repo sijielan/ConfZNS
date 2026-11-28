@@ -36,6 +36,8 @@ FH4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:hot,W:200:hot,W:160:hot" ;;
 FH2) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:cold,W:200:hot,W:160:cold" ;;
 FH1) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:hot,W:160:cold" ;;
 FC4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:cold,W:160:cold" ;;
+# E2 offered-load sweep: readers at iodepth FQD, writers rate-limited to WRATE MiB/s (= FQD/32 x 1024)
+FS) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:hot,W:200:cold,W:160:cold" ;;
 *) echo "unknown MIX $MIX" >&2; exit 2 ;;
 esac
 GMIX=""; i=0; for t in $T; do GMIX+="${GMIX:+,}$i:$t"; i=$((i + 1)); done
@@ -85,7 +87,7 @@ ONLINE=$ONLINE
 PACK=$PACK
 MU=$MU
 LABELS=${LABELS:-}
-EXTRA="INDEP=${INDEP:-0} KHOT=${KHOT:-4} KCOLD=${KCOLD:-4} CKPT=${CKPT:-1024} TICK_MS=${TICK_MS:-5000} HOT_PCT=${HOT_PCT:-150} INHERIT=${INHERIT:-0} RD_PCT=${RD_PCT:-100} E11=${E11:-0} RD_US=${RD_US:-60} WR_US=${WR_US:-600} ER_US=${ER_US:-6000}"
+EXTRA="INDEP=${INDEP:-0} KHOT=${KHOT:-4} KCOLD=${KCOLD:-4} CKPT=${CKPT:-1024} TICK_MS=${TICK_MS:-5000} HOT_PCT=${HOT_PCT:-150} INHERIT=${INHERIT:-0} ELASTIC=${ELASTIC:-0} RD_PCT=${RD_PCT:-100} E11=${E11:-0} RD_US=${RD_US:-60} WR_US=${WR_US:-600} ER_US=${ER_US:-6000}"
 GIT_REV=$(git -C "$HERE" rev-parse --short HEAD)$(git -C "$HERE" diff --quiet HEAD -- ../hw/femu || echo -dirty)
 HOST_LOAD="$(cut -d' ' -f1-3 /proc/loadavg)"
 STARTED=$(date -Is)

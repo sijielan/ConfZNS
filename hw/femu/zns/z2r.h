@@ -120,6 +120,11 @@ typedef struct Z2R {
     uint64_t tick_ns;
     uint32_t hot_pct;
     uint32_t rd_pct;                     /* read-dominant if R*100 >= rd_pct*A */
+    bool elastic;                        /* elastic Layer 1: use the other side while it is idle */
+    bool side_static[2];                 /* offline: side 0 (write) / 1 (read) has a labeled tenant */
+    uint64_t side_last[2];               /* online: last program of a page whose class is on the side */
+    uint64_t now;                        /* time of the command being processed */
+    uint64_t elastic_picks;              /* planes taken from the other side because it was idle */
     uint32_t pack, mu;
     int8_t offline_label[Z2R_MAX_SLOTS];
     bool ha_rd[Z2R_MAX_SLOTS];           /* eZNS*+M: slot is read-dominant */
