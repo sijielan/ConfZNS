@@ -252,7 +252,7 @@ def wait(args):
         if os.path.exists(f'/proc/{pid}'):
             os.killpg(pid, signal.SIGTERM)
     res = {}
-    if 'fio4' in procs:
+    if any(v[0] == 'fio4' for v in procs.values()):
         print('fio4 done')
         return
     for slot, (name, pid) in procs.items():
@@ -279,11 +279,13 @@ def wait(args):
 #   tenants.py fio4 --spec R:520:hot,R:400:cold,W:200:hot,W:160:cold --dur 120 [--qd 32]
 #                   [--rrate IOPS] [--wrate MiBps] [--zps 32]
 def fio4(args):
+    # one fio process per tenant: jobs of one fio instance on a zoned device run one at a time
     zs = zone_sectors() * 512
-    lines = ['[global]', 'filename=/dev/nvme0n1', 'ioengine=io_uring', 'direct=1', 'zonemode=zbd',
+    glob_ = ['[global]', 'filename=/dev/nvme0n1', 'ioengine=io_uring', 'direct=1',
              'time_based=1', f'runtime={args.dur}', f'ramp_time={args.ramp}', 'randseed=1',
              'lat_percentiles=1', 'percentile_list=50:99:99.9:99.99', '']
     fill = ['[global]', 'filename=/dev/nvme0n1', 'ioengine=io_uring', 'direct=1', 'zonemode=zbd', '']
+    jobs = {}
     for slot, item in enumerate(args.spec.split(',')):
         kind, fp, heat = item.split(':')
         fp = int(fp)
@@ -292,25 +294,30 @@ def fio4(args):
         sh(f'sudo blkzone reset -o {off // 512} -c {args.zps} /dev/nvme0n1')
         if kind == 'R':
             fill += [f'[fill{slot}]', 'rw=write', 'bs=1m', 'iodepth=1', f'offset={off}', f'size={nz * zs}', '']
-            lines += [f'[t{slot}]', 'new_group', 'rw=randread', 'bs=4k', f'iodepth={args.qd}', f'offset={off}',
-                      f'size={fp}m']
+            j = [f'[t{slot}]', 'rw=randread', 'bs=4k', f'iodepth={args.qd}', f'offset={off}', f'size={fp}m']
             if heat == 'cold':
-                lines.append(f'rate_iops={args.rrate}')
+                j.append(f'rate_iops={args.rrate}')
         else:
-            lines += [f'[t{slot}]', 'new_group', 'rw=write', 'bs=1m', 'iodepth=1', f'offset={off}',
-                      f'size={nz * zs}']
+            j = ['zonemode=zbd', f'[t{slot}]', 'rw=write', 'bs=1m', 'iodepth=1', f'offset={off}',
+                 f'size={nz * zs}']
             if heat == 'cold':
-                lines.append(f'rate={args.wrate}m')
-        lines.append('')
+                j.append(f'rate={args.wrate}m')
+        jobs[slot] = j
     os.makedirs(OUT, exist_ok=True)
-    if any(x.startswith('[fill') for x in fill):
+    if len(fill) > 6:
         open(f'{OUT}/fill.fio', 'w').write('\n'.join(fill))
         sh(f'sudo fio {OUT}/fill.fio > {OUT}/fill.log')
-    open(f'{OUT}/fio4.fio', 'w').write('\n'.join(lines))
-    p = subprocess.Popen(f'exec sudo fio --output-format=json --output={OUT}/fio4.json {OUT}/fio4.fio > {OUT}/fio4.log 2>&1',
-                         shell=True, start_new_session=True)
-    json.dump({'fio4': ['fio4', p.pid]}, open(f'{OUT}/pids.json', 'w'))
-    print('started fio4')
+    procs = {}
+    for slot, j in jobs.items():
+        g = list(glob_)
+        if j[0] == 'zonemode=zbd':
+            g.insert(-1, j.pop(0))
+        open(f'{OUT}/fio4_{slot}.fio', 'w').write('\n'.join(g + j) + '\n')
+        p = subprocess.Popen(f'exec sudo fio --output-format=json --output={OUT}/fio4_{slot}.json {OUT}/fio4_{slot}.fio '
+                             f'> {OUT}/fio4_{slot}.log 2>&1', shell=True, start_new_session=True)
+        procs[slot] = ['fio4', p.pid]
+    json.dump(procs, open(f'{OUT}/pids.json', 'w'))
+    print('started fio4', len(procs))
 
 
 def main():
