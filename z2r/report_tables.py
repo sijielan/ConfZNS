@@ -3,6 +3,7 @@
 import glob, json, math, os, statistics as st, sys
 from collections import defaultdict
 import aggregate as A
+import analyze as AN
 
 A.ROOT = sys.argv[1] if len(sys.argv) > 1 else '/scratch/sml6844/Z2R_reCycle/runs2'
 M6 = ['4C1', '4C2', '4C3', '4C4', '4C5', '4C6']
@@ -126,12 +127,12 @@ def phase():
     for (s, m), ds in sorted(R.items()):
         d = ds[0]
         samples = sorted(glob.glob(os.path.join(d, 'samples', 's*.txt')), key=lambda p: int(p.split('/s')[-1][:-4]))
-        snaps = [A.parse(os.path.join(d, 'snap_w0.txt'))] + [A.parse(p) for p in samples]
+        snaps = [AN.parse(os.path.join(d, 'snap_w0.txt'))] + [AN.parse(p) for p in samples]
         cells = []
         for i in range(6, len(snaps), 6):
             a, b = snaps[i - 6], snaps[i]
-            hr = A.hdiff(a['hist'][(0, 'rd')], b['hist'][(0, 'rd')])
-            hw = A.hdiff(a['hist'][(0, 'wr')], b['hist'][(0, 'wr')])
+            hr = AN.hdiff(a['hist'][(0, 'rd')], b['hist'][(0, 'rd')])
+            hw = AN.hdiff(a['hist'][(0, 'wr')], b['hist'][(0, 'wr')])
             r = hr['sum'] / hr['cnt'] / 1000 if hr['cnt'] else None
             w = hw['sum'] / hw['cnt'] / 1000 if hw['cnt'] else None
             cells.append(f'{f(r)}/{f(w)}')
