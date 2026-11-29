@@ -47,7 +47,7 @@ enum z2r_scheme {
     Z2R_SCH_EZNSM = 8,
 };
 
-#define Z2R_MAX_SLOTS 8
+#define Z2R_MAX_SLOTS 16
 #define Z2R_HBUCKETS (48 * 16) /* log2 x 16 linear sub-buckets, ns */
 
 typedef struct Z2RHist {

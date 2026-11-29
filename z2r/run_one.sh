@@ -39,6 +39,15 @@ FH1) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:hot,W:160:cold" ;;
 FC4) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:cold,R:400:cold,W:200:cold,W:160:cold" ;;
 # E2 offered-load sweep: readers at iodepth FQD, writers rate-limited to WRATE MiB/s (= FQD/32 x 1024)
 FS) T="RD1 RD2 WR1 WR2"; FSPEC="R:520:hot,R:400:hot,W:200:cold,W:160:cold" ;;
+# tenant-count scaling: N raw-zone tenants, N/4 heavy writers, N/4 heavy readers, N/2 light readers
+SC4|SC8|SC16)
+	N=${MIX#SC}; T=""; FSPEC=""
+	for ((i = 0; i < N; i++)); do
+		if (( i < N / 4 )); then T+=" HW$i"; FSPEC+=",W:256:hot"
+		elif (( i < N / 2 )); then T+=" HR$i"; FSPEC+=",R:256:hot"
+		else T+=" LR$i"; FSPEC+=",R:256:cold"; fi
+	done
+	T=${T# }; FSPEC=${FSPEC#,}; NSLOTS=$N ;;
 *) echo "unknown MIX $MIX" >&2; exit 2 ;;
 esac
 GMIX=""; i=0; for t in $T; do GMIX+="${GMIX:+,}$i:$t"; i=$((i + 1)); done
@@ -48,6 +57,8 @@ case $GEOM in
 256g) DEV_MB=262144; NCH=8; NCHIP=8; NPL=4; NBLK=128; ZONE_MB=2048; ZPS=32 ;;
 *) echo "unknown GEOM" >&2; exit 2 ;;
 esac
+NSLOTS=${NSLOTS:-4}
+if (( NSLOTS != 4 )); then ZPS=$((128 / NSLOTS)); fi   # 64g: 128 zones
 NZ=$ZPS; PACK=1; ONLINE=${ONLINE:-0}; MU=4
 case $SCHEME in
 BL-C) SID=1 ;; CP) SID=2 ;; PL) SID=3 ;; BL-B) SID=4 ;; Z2R) SID=5 ;; Z2R-Online) SID=5; ONLINE=1 ;;
@@ -88,6 +99,7 @@ ONLINE=$ONLINE
 PACK=$PACK
 MU=$MU
 LABELS=${LABELS:-}
+NSLOTS=$NSLOTS
 EXTRA="INDEP=${INDEP:-0} KHOT=${KHOT:-4} KCOLD=${KCOLD:-4} CKPT=${CKPT:-1024} TICK_MS=${TICK_MS:-5000} HOT_PCT=${HOT_PCT:-150} INHERIT=${INHERIT:-0} ELASTIC=${ELASTIC:-0} ADAPTK=${ADAPTK:-0} L2CHIP=${L2CHIP:-0} JITBUS=${JITBUS:-0} MPORDER=${MPORDER:-0} PROPCOLS=${PROPCOLS:-0} OGROUP=${OGROUP:-1} RSTAWARE=${RSTAWARE:-0} ELASTIC2=${ELASTIC2:-0} ELASTIC3=${ELASTIC3:-0} ELASTIC4=${ELASTIC4:-0} RD_PCT=${RD_PCT:-100} E11=${E11:-0} RD_US=${RD_US:-60} WR_US=${WR_US:-600} ER_US=${ER_US:-6000}"
 GIT_REV=$(git -C "$HERE" rev-parse --short HEAD)$(git -C "$HERE" diff --quiet HEAD -- ../hw/femu || echo -dirty)
 HOST_LOAD="$(cut -d' ' -f1-3 /proc/loadavg)"
@@ -107,7 +119,7 @@ trap cleanup EXIT
 
 env QEMU_BIN="$QEMU_BIN" OSIMGF="$OVERLAY" METAIMG="$RUN_DIR/meta.img" PORT="$PORT" SCHEME=$SID \
 	DEV_MB=$DEV_MB NCH=$NCH NCHIP=$NCHIP NPL=$NPL NBLK=$NBLK ZONE_MB=$ZONE_MB ONLINE=$ONLINE PACK=$PACK MU=$MU \
-	LABELS="${LABELS:-}" STATS="$RUN_DIR/z2r_stats.txt" VM_SMP=${VM_SMP:-16} VM_MEM=${VM_MEM:-8G} \
+	LABELS="${LABELS:-}" NSLOTS=$NSLOTS STATS="$RUN_DIR/z2r_stats.txt" VM_SMP=${VM_SMP:-16} VM_MEM=${VM_MEM:-8G} \
 	taskset -c "$CPUS" "$HERE/launch_z2r.sh" > femu.log 2>&1 < /dev/null &
 QPID=$!
 
