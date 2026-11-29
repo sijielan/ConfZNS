@@ -81,6 +81,8 @@ def main():
     print('\n### T9 替代方案（4C1/4C3/4C5）\n')
     geo_rows('main', ['BL-C', 'BL-B', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M', 'Z2R', 'Z2R@prop'], M3, title='T9')
     slo()
+    tp()
+    scale()
     e11()
     e2()
     e9()
@@ -172,6 +174,29 @@ def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R@prop', 'Z2R@tp', 'Z2R
         print(f'| {s} | {f(A.gmean(light99))} | {f(A.gmean(light999))} | {f(A.gmean(heavy99))} | '
               f'{frac(500, True):.0%} / {frac(500, False):.0%} | {frac(1000, True):.0%} / {frac(1000, False):.0%} | '
               f'{f(max(light99) if light99 else None)} |')
+
+
+def tp():
+    print('\n### T15 知道租户的强基线（TP：每租户独占 chip + 按需分配）\n')
+    geo_rows('main', ['BL-C', 'CP', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'], M6,
+             title='T15a 相对 BL-C')
+    A.util_table('main', present('main', ['BL-B', 'Z2R', 'Z2R@tp', 'Z2R@tpprop'], M6), M6)
+
+
+def scale():
+    R = A.runs('scale')
+    print('\n### T16 租户数扩展（fio 原始 zone 租户：1/4 重写 HW，1/4 重读 HR，1/2 轻读 LR；平均延迟 µs）\n')
+    print('| 租户数 | 方案 | HW 写 | HR 读 | LR 读 | LR 读 p99 |')
+    print('|---|---|---|---|---|---|')
+    for n in [4, 8, 16]:
+        for s in ['BL-B', 'Z2R', 'Z2R-Online']:
+            S = A.stats(R.get((s, f'SC{n}'), []))
+            g = defaultdict(list)
+            for (t, o), v in S.items():
+                g[(t[:2], o)].append(v)
+            def m(k, key='mean'):
+                return st.mean(x[key] for x in g[k]) if g.get(k) else None
+            print(f"| {n} | {s} | {f(m(('HW', 'write')))} | {f(m(('HR', 'read')))} | {f(m(('LR', 'read')))} | {f(m(('LR', 'read'), 'p99'))} |")
 
 
 if __name__ == '__main__':
