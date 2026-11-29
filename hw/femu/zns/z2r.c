@@ -259,7 +259,19 @@ static inline int side_of(int c) { return c >= Z2R_HR; }   /* 0 write side, 1 re
  * already mark a pool of read tenants as used) */
 static bool class_read_active(Z2R *z, int c)
 {
-    return z->rdguard && (z->class_rd[c] >= z->rdguard || z->class_rd_prev[c] >= z->rdguard);
+    /* counted on the pool's chips, not by the class tag: data a stripe spilled into another
+     * pool is protected there too */
+    uint64_t cur = 0, prev = 0;
+    if (!z->rdguard) {
+        return false;
+    }
+    for (uint32_t i = 0; i < z->nchip && i < 16; i++) {
+        if (z->pool_chips[c] & (1u << i)) {
+            cur += z->chip_rd[i];
+            prev += z->chip_rd_prev[i];
+        }
+    }
+    return cur >= z->rdguard || prev >= z->rdguard;
 }
 
 static bool side_idle(Z2R *z, int s)
@@ -305,10 +317,12 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
         if (class_idle(z, side_opp)) {
             cand[nc++] = side_opp;
         }
-        if (class_idle(z, other_same)) {
+        /* rdside: read classes rotate over the read side only (see the Layer 1 rule below) */
+        bool own_side = z->rdside && z->online && side_of(c) == 1;
+        if (!own_side && class_idle(z, other_same)) {
             cand[nc++] = other_same;
         }
-        if (class_idle(z, other_opp)) {
+        if (!own_side && class_idle(z, other_opp)) {
             cand[nc++] = other_opp;
         }
         int pick = cand[unit % nc];
@@ -331,7 +345,10 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
         /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
         order[0] = side_opp; order[1] = c;
         z->elastic_picks++;
-    } else if (z->elastic && (unit & 1) && side_idle(z, !side_of(c))) {
+    } else if (z->elastic && (unit & 1) && !(z->rdside && z->online && side_of(c) == 1) &&
+               side_idle(z, !side_of(c))) {
+        /* rdside: never for read classes online: read data placed on the write side cannot move
+         * away when a writer arrives there later (a fill before the writers start) */
         order[0] = other_same; order[1] = c; order[2] = other_opp; order[3] = side_opp;
         z->elastic_picks++;
     }
@@ -421,6 +438,20 @@ static void z2r_alloc_stripe(Z2R *z, Z2RZone *zn, int c)
         }
         stripe[i] = plane_take(z, pid);
         group_push(g, stripe[i]);
+        z->slot_chip[zn->slot][pl_chip(z, pid) % z->nchip & 15]++;
+    }
+    if (getenv("Z2R_DBG_STRIPES")) {
+        static int dbg;
+        if (dbg++ < 200) {
+            uint32_t h[16] = {0};
+            for (uint32_t i = 0; i < k; i++) {
+                h[pl_chip(z, stripe[i] / z->nblk) % z->nchip & 15]++;
+            }
+            Z2R_LOG("stripe slot %u zone %lu class %s k %u t %lu chips %u/%u/%u/%u idle %d%d%d%d rdact %d%d%d%d",
+                    zn->slot, (unsigned long)(zn - z->zones), cls_name[c], k, z->now / 1000000, h[0], h[1], h[2], h[3],
+                    class_idle(z, 0), class_idle(z, 1), class_idle(z, 2), class_idle(z, 3),
+                    class_read_active(z, 0), class_read_active(z, 1), class_read_active(z, 2), class_read_active(z, 3));
+        }
     }
     z->slot[zn->slot].blocks_now += k;
     z->slot[zn->slot].blocks_peak = umax(z->slot[zn->slot].blocks_peak, z->slot[zn->slot].blocks_now);
@@ -550,6 +581,10 @@ static void monitor_tick(Z2R *z, uint64_t now)
     for (int c = 0; c < Z2R_NCLASS; c++) {
         z->class_rd_prev[c] = z->class_rd[c];
         z->class_rd[c] = 0;
+    }
+    for (int c = 0; c < 16; c++) {
+        z->chip_rd_prev[c] = z->chip_rd[c];
+        z->chip_rd[c] = 0;
     }
 }
 
@@ -894,6 +929,7 @@ uint64_t z2r_read(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
                 if (dynamic_scheme(z)) {
                     z->class_rd[tag_get(zn, p)]++;
                 }
+                z->chip_rd[pl_chip(z, pid) % z->nchip & 15]++;
                 ops[nops].pid = pid;
                 ops[nops].bytes = bytes;
                 ops[nops].ready = 0;
@@ -1007,6 +1043,7 @@ uint64_t z2r_reset(FemuCtrl *n, uint32_t zidx, uint64_t now)
                     ops[nops++].pid = g->blk[i] / z->nblk;
                 }
                 z->blk_erase[g->blk[i]]++;
+                z->slot_chip[zn->slot][pl_chip(z, g->blk[i] / z->nblk) % z->nchip & 15]--;
                 plane_give(z, g->blk[i]);
             }
             st->blocks_now -= g->nblk;
@@ -1106,6 +1143,16 @@ static void z2r_dump(Z2R *z)
         esum += z->blk_erase[b];
     }
     fprintf(f, "W erase_sum %lu erase_max %lu\n", esum, emax);
+    if (dynamic_scheme(z)) {
+        /* P <slot> <blocks held on chip index 0..nchip-1 of every channel> */
+        for (uint32_t sl = 0; sl < z->nslots; sl++) {
+            fprintf(f, "P %u", sl);
+            for (uint32_t c = 0; c < z->nchip && c < 16; c++) {
+                fprintf(f, " %u", z->slot_chip[sl][c]);
+            }
+            fprintf(f, "\n");
+        }
+    }
     fclose(f);
     rename(tmp, z->stats_path);
 }
@@ -1192,6 +1239,7 @@ int z2r_init(FemuCtrl *n)
     z->elastic2_all = n->z2r_elastic2;
     z->elastic4 = n->z2r_elastic4;
     z->rdguard = n->z2r_rdguard;
+    z->rdside = n->z2r_rdside;
     z->defcr = n->z2r_defcr;
     if (z->elastic4) {
         z->elastic2 = true;
@@ -1364,6 +1412,12 @@ int z2r_init(FemuCtrl *n)
         pool_build(z, &z->pool[Z2R_CW], 0, half, true);
         pool_build(z, &z->pool[Z2R_HR], z->nchip - half, z->nchip, false);
         pool_build(z, &z->pool[Z2R_CR], z->nchip - half, z->nchip, true);
+    }
+    for (int c = 0; c < Z2R_NCLASS; c++) {
+        z->pool_chips[c] = 0;
+        for (uint32_t i = 0; i < z->pool[c].n; i++) {
+            z->pool_chips[c] |= 1u << (pl_chip(z, z->pool[c].pl[i]) % z->nchip & 15);
+        }
     }
     /* eZNS*: all planes in BL-B small-zone order (q -> ch fastest, then chip, then plane) */
     z->all.n = z->nplanes;

@@ -189,7 +189,9 @@ def scale():
     print('| 租户数 | 方案 | HW 写 | HR 读 | LR 读 | LR 读 p99 |')
     print('|---|---|---|---|---|---|')
     for n in [4, 8, 16]:
-        for s in ['BL-B', 'Z2R', 'Z2R-Online']:
+        for s in ['BL-B', 'Z2R', 'Z2R-Online'] + sorted({k[0] for k in R if k[0].startswith('Z2R-Online@')}):
+            if not R.get((s, f'SC{n}')):
+                continue
             S = A.stats(R.get((s, f'SC{n}'), []))
             g = defaultdict(list)
             for (t, o), v in S.items():
