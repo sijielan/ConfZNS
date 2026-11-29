@@ -726,6 +726,7 @@ static Property femu_props[] = {
     DEFINE_PROP_BOOL("z2r_rstnr", FemuCtrl, z2r_rstnr, false),
     DEFINE_PROP_BOOL("z2r_rdg_cross", FemuCtrl, z2r_rdg_cross, false),
     DEFINE_PROP_UINT32("z2r_rdguard", FemuCtrl, z2r_rdguard, 0),
+    DEFINE_PROP_UINT32("z2r_rst_lim_mb", FemuCtrl, z2r_rst_lim_mb, 0),
     DEFINE_PROP_UINT32("z2r_k_hot", FemuCtrl, z2r_k_hot, 4),
     DEFINE_PROP_UINT32("z2r_k_cold", FemuCtrl, z2r_k_cold, 4),
     DEFINE_PROP_UINT32("z2r_ezns_s", FemuCtrl, z2r_ezns_s, 16),

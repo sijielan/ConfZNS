@@ -15,7 +15,7 @@ OPTS+=",z2r_nch=${NCH:-4},z2r_nchip=${NCHIP:-4},z2r_npl=${NPL:-4},z2r_nblk=${NBL
 OPTS+=",z2r_rd_us=${RD_US:-60},z2r_wr_us=${WR_US:-600},z2r_er_us=${ER_US:-6000},z2r_xfer_mbps=${XFER:-800}"
 OPTS+=",z2r_indep_plane=$(b ${INDEP:-0}),z2r_online=$(b ${ONLINE:-0}),z2r_inherit=$(b ${INHERIT:-0}),z2r_e11=$(b ${E11:-0}),z2r_verify=$(b ${VERIFY:-0}),z2r_elastic=$(b ${ELASTIC:-0}),z2r_adaptk=$(b ${ADAPTK:-0}),z2r_l2chip=$(b ${L2CHIP:-0}),z2r_jit_bus=$(b ${JITBUS:-0}),z2r_mporder=$(b ${MPORDER:-0}),z2r_propcols=$(b ${PROPCOLS:-0})"
 OPTS+=",z2r_k_hot=${KHOT:-4},z2r_k_cold=${KCOLD:-4},z2r_ezns_s=${EZNS_S:-16},z2r_ckpt=${CKPT:-1024}"
-OPTS+=",z2r_tick_ms=${TICK_MS:-5000},z2r_hot_pct=${HOT_PCT:-150},z2r_pack=${PACK:-1},z2r_mu=${MU:-4},z2r_rd_pct=${RD_PCT:-100},z2r_ogroup=${OGROUP:-1},z2r_nslots=${NSLOTS:-4},z2r_rstaware=$(b ${RSTAWARE:-0}),z2r_elastic2=$(b ${ELASTIC2:-0}),z2r_elastic3=$(b ${ELASTIC3:-0}),z2r_elastic4=$(b ${ELASTIC4:-0}),z2r_rdguard=${RDGUARD:-0},z2r_defcr=$(b ${DEFCR:-0}),z2r_rdside=$(b ${RDSIDE:-0}),z2r_rstnr=$(b ${RSTNR:-0}),z2r_rdg_cross=$(b ${RDGCROSS:-0})"
+OPTS+=",z2r_tick_ms=${TICK_MS:-5000},z2r_hot_pct=${HOT_PCT:-150},z2r_pack=${PACK:-1},z2r_mu=${MU:-4},z2r_rd_pct=${RD_PCT:-100},z2r_ogroup=${OGROUP:-1},z2r_nslots=${NSLOTS:-4},z2r_rstaware=$(b ${RSTAWARE:-0}),z2r_elastic2=$(b ${ELASTIC2:-0}),z2r_elastic3=$(b ${ELASTIC3:-0}),z2r_elastic4=$(b ${ELASTIC4:-0}),z2r_rdguard=${RDGUARD:-0},z2r_defcr=$(b ${DEFCR:-0}),z2r_rdside=$(b ${RDSIDE:-0}),z2r_rstnr=$(b ${RSTNR:-0}),z2r_rdg_cross=$(b ${RDGCROSS:-0}),z2r_rst_lim_mb=${RSTLIM:-0}"
 OPTS+=",z2r_stats=${STATS:-$PWD/z2r_stats.txt}"
 [[ -n ${LABELS:-} ]] && OPTS+=",z2r_labels=${LABELS//,//}"
 echo "$OPTS"

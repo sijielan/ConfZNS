@@ -569,7 +569,11 @@ static void monitor_tick(Z2R *z, uint64_t now)
                 continue;
             }
             bool rd = R * 100 >= (uint64_t)z->rd_pct * A;
-            if (z->rstaware && z->gRst[g] == 0 && !(z->rstnr && R * 100 >= A)) {
+            if (z->rstaware && z->gRst[g] == 0 && !(z->rstnr && R * 100 >= A) &&
+                !(z->rst_lim && z->gUnr[g] >= z->rst_lim)) {
+                /* rst_lim: a load is finite; a group that keeps writing past rst_lim pages
+                 * without a single reset is a writer whose file system has not started
+                 * cleaning yet (a file server filling its space), so its cost decides */
                 /* rstnr: only a group that is not being read is assumed to be loading data for
                  * later reads; a group that writes and reads but has not reset yet (a file
                  * server filling its file system) is classified by its cost like any other */
@@ -1020,6 +1024,9 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
             /* page complete: program it */
             uint32_t pid, blk;
             zn->A++;
+            if (z->ogroup > 1) {
+                z->gUnr[zi / z->ogroup]++;
+            }
             zn->pages_done = p + 1;
             st->wr_pages++;
             if (dynamic_scheme(z)) {
@@ -1064,6 +1071,7 @@ uint64_t z2r_reset(FemuCtrl *n, uint32_t zidx, uint64_t now)
     st->resets++;
     if (z->ogroup > 1 && zn->pages_started) {
         z->gRst[zidx / z->ogroup] += 8;   /* decays by half per tick: remembered for ~4 ticks */
+        z->gUnr[zidx / z->ogroup] = 0;
     }
     if (zn->pages_started == 0) {
         hist_add(&st->rst, 0);
@@ -1276,11 +1284,13 @@ int z2r_init(FemuCtrl *n)
     z->rdside = n->z2r_rdside;
     z->rstnr = n->z2r_rstnr;
     z->rdg_cross = n->z2r_rdg_cross;
+    z->rst_lim = (uint64_t)n->z2r_rst_lim_mb * 1048576 / z->pg_bytes;
     z->defcr = n->z2r_defcr;
     if (z->elastic4) {
         z->elastic2 = true;
     }
     z->gRst = g_new0(uint64_t, n->num_zones + 1);
+    z->gUnr = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);
     z->gA = g_new0(uint64_t, n->num_zones + 1);
