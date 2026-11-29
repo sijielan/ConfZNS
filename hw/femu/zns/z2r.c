@@ -298,7 +298,7 @@ static bool class_idle(Z2R *z, int c)
     return z->now - z->class_last[c] > 2 * z->tick_ns;
 }
 
-static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, uint32_t k)
+static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, uint32_t k, bool stay)
 {
     int order[4];
     int side_opp = c ^ 1;                 /* HW<->CW, HR<->CR */
@@ -318,7 +318,7 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
             cand[nc++] = side_opp;
         }
         /* rdside: read classes rotate over the read side only (see the Layer 1 rule below) */
-        bool own_side = z->rdside && z->online && side_of(c) == 1;
+        bool own_side = stay;
         if (!own_side && class_idle(z, other_same)) {
             cand[nc++] = other_same;
         }
@@ -345,7 +345,7 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
         /* chip-level Layer 2: borrow the idle other-hotness pool of the same side first */
         order[0] = side_opp; order[1] = c;
         z->elastic_picks++;
-    } else if (z->elastic && (unit & 1) && !(z->rdside && z->online && side_of(c) == 1) &&
+    } else if (z->elastic && (unit & 1) && !stay &&
                side_idle(z, !side_of(c))) {
         /* rdside: never for read classes online: read data placed on the write side cannot move
          * away when a writer arrives there later (a fill before the writers start) */
@@ -416,6 +416,23 @@ static void z2r_alloc_stripe(Z2R *z, Z2RZone *zn, int c)
         }
     }
     k = g->k;
+    /* rdside: read-class data with no read evidence yet (a fill or bulk load labelled read only
+     * because its group does not reset) stays on the read side: a writer may show up on idle
+     * write-side chips later and the data cannot move. Groups that are already being read may
+     * still borrow the idle write side */
+    bool stay = false;
+    if (z->rdside && z->online && side_of(c) == 1) {
+        uint64_t A, R;
+        if (z->ogroup > 1) {
+            uint64_t gi = (zn - z->zones) / z->ogroup;
+            A = z->gA[gi];
+            R = z->gR[gi];
+        } else {
+            A = zn->A;
+            R = zn->R;
+        }
+        stay = R * 100 < A || (A == 0 && R == 0);
+    }
     if (g->nst == g->stcap) {
         g->stcap = g->stcap ? g->stcap * 2 : 8;
         g->st = g_renew(Z2RStripe, g->st, g->stcap);
@@ -428,7 +445,7 @@ static void z2r_alloc_stripe(Z2R *z, Z2RZone *zn, int c)
     for (uint32_t i = 0; i < k; i++) {
         int pid;
         if (z->scheme == Z2R_SCH_Z2R) {
-            pid = z2r_pick_plane(z, c, stripe, i, k);
+            pid = z2r_pick_plane(z, c, stripe, i, k, stay);
         } else {
             pid = ezns_pick_plane(z, zn, stripe, i, k);
         }
@@ -538,7 +555,10 @@ static void monitor_tick(Z2R *z, uint64_t now)
                 continue;
             }
             bool rd = R * 100 >= (uint64_t)z->rd_pct * A;
-            if (z->rstaware && z->gRst[g] == 0) {
+            if (z->rstaware && z->gRst[g] == 0 && !(z->rstnr && R * 100 >= A)) {
+                /* rstnr: only a group that is not being read is assumed to be loading data for
+                 * later reads; a group that writes and reads but has not reset yet (a file
+                 * server filling its file system) is classified by its cost like any other */
                 /* no zone of the group was reset recently: data accumulates (e.g. a bulk load) and
                  * will be read; only groups that churn their zones are write-dominant */
                 rd = true;
@@ -1240,6 +1260,7 @@ int z2r_init(FemuCtrl *n)
     z->elastic4 = n->z2r_elastic4;
     z->rdguard = n->z2r_rdguard;
     z->rdside = n->z2r_rdside;
+    z->rstnr = n->z2r_rstnr;
     z->defcr = n->z2r_defcr;
     if (z->elastic4) {
         z->elastic2 = true;

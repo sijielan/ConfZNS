@@ -152,7 +152,8 @@ typedef struct Z2R {
     uint32_t slot_chip[Z2R_MAX_SLOTS][16]; /* blocks held per slot per chip index in a channel */
     uint64_t chip_rd[16], chip_rd_prev[16]; /* page reads per chip index (all channels), this / last tick */
     uint32_t pool_chips[Z2R_NCLASS];     /* chip indices (bitmask) a class pool's planes are on */
-    bool rdside;                         /* online: read classes never borrow write-side chips */
+    bool rdside;                         /* online: read data without read evidence never borrows write-side chips */
+    bool rstnr;                          /* rstaware only for groups that are not being read */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
     bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */
