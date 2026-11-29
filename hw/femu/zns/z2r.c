@@ -291,11 +291,25 @@ static bool class_idle(Z2R *z, int c)
     if (!z->online) {
         return !z->class_static[c];
     }
-    if (class_read_active(z, c)) {
+    if (!z->rdg_cross && class_read_active(z, c)) {
         z->rdguard_blocks++;
         return false;
     }
     return z->now - z->class_last[c] > 2 * z->tick_ns;
+}
+
+/* may class `req` take planes of pool `c`? rdg_cross: read-active pools are refused only across
+ * sides (like offline, where a side with labelled tenants is never lent), never within a side */
+static bool lend_ok(Z2R *z, int c, int req)
+{
+    if (!class_idle(z, c)) {
+        return false;
+    }
+    if (z->rdg_cross && side_of(c) != side_of(req) && class_read_active(z, c)) {
+        z->rdguard_blocks++;
+        return false;
+    }
+    return true;
 }
 
 static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, uint32_t k, bool stay)
@@ -319,10 +333,10 @@ static int z2r_pick_plane(Z2R *z, int c, const uint32_t *stripe, uint32_t ns, ui
         }
         /* rdside: read classes rotate over the read side only (see the Layer 1 rule below) */
         bool own_side = stay;
-        if (!own_side && class_idle(z, other_same)) {
+        if (!own_side && lend_ok(z, other_same, c)) {
             cand[nc++] = other_same;
         }
-        if (!own_side && class_idle(z, other_opp)) {
+        if (!own_side && lend_ok(z, other_opp, c)) {
             cand[nc++] = other_opp;
         }
         int pick = cand[unit % nc];
@@ -1261,6 +1275,7 @@ int z2r_init(FemuCtrl *n)
     z->rdguard = n->z2r_rdguard;
     z->rdside = n->z2r_rdside;
     z->rstnr = n->z2r_rstnr;
+    z->rdg_cross = n->z2r_rdg_cross;
     z->defcr = n->z2r_defcr;
     if (z->elastic4) {
         z->elastic2 = true;

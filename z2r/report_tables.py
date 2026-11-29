@@ -56,7 +56,7 @@ def main():
     print('\n### T2 几何平均与消融\n')
     geo_rows('main', ['BL-C', 'CP', 'PL', 'BL-B', 'Z2R@paper', 'Z2R@v1', 'Z2R@h100', 'Z2R@h50', 'Z2R@el2',
                       'Z2R@el3', 'Z2R', 'Z2R@prop', 'Z2R-Online@zone', 'Z2R-Online@g32', 'Z2R-Online@g8',
-                      'Z2R-Online@h50', 'Z2R-Online', 'Z2R-Online@v3', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6, title='T2a 全部方案')
+                      'Z2R-Online@h50', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R-Online@v4', 'Z2R-Online@v5', 'Z2R-Online@v6', 'Z2R-Online@base', 'Z2R-Online@v7', 'Z2R-Online@v8', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6, title='T2a 全部方案')
     geo_rows('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop'], M6, base='BL-B', title='T2b 相对 BL-B')
     print('\n### T3 按租户类别（最终标签）统计的 Z2R / BL-B 延迟比\n')
     print('| 类别 | 操作 | Z2R/BL-B | Z2R+(prop)/BL-B | Z2R@h50/BL-B | Online-v3/BL-B | n |')
