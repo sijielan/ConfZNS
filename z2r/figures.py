@@ -12,7 +12,7 @@ os.makedirs(OUT, exist_ok=True)
 A.ROOT = ROOT
 M6 = ['4C1', '4C2', '4C3', '4C4', '4C5', '4C6']
 COL = {'BL-C': '#4C72B0', 'CP': '#64B5CD', 'PL': '#8172B2', 'BL-B': '#C44E52', 'Z2R': '#55A868',
-       'Z2R-Online': '#CCB974', 'Z2R@paper': '#999999', 'Z2R@fixed': '#8DA0CB', 'MU4': '#E78AC3',
+       'Z2R-Online': '#CCB974', 'Z2R-Online@v11': '#8C613C', 'Z2R@paper': '#999999', 'Z2R@fixed': '#8DA0CB', 'MU4': '#E78AC3',
        'MU8': '#A6D854', 'eZNS*': '#FFD92F', 'eZNS*+M': '#E5C494', 'Z2R@h100': '#B3B3B3', 'Z2R@h50': '#A1D99B',
        'Z2R@prop': '#238B45'}
 
@@ -32,7 +32,7 @@ def bars(ax, groups, schemes, val, ylabel, log=False):
     ax.grid(axis='y', alpha=.3)
 
 
-def main_lat(exp='main', schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online'), name='main_lat.png'):
+def main_lat(exp='main', schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v11'), name='main_lat.png'):
     R = A.runs(exp)
     S = {(s, m): A.stats(R.get((s, m), [])) for s in schemes for m in M6}
     fig, axs = plt.subplots(2, 1, figsize=(12, 6.5))
@@ -92,7 +92,7 @@ def charac_fig():
 
 def ablation_fig():
     R = A.runs('main')
-    sch = ['Z2R@paper', 'Z2R@h100', 'Z2R@h50', 'Z2R', 'Z2R@prop', 'Z2R-Online']
+    sch = ['Z2R@paper', 'Z2R@h100', 'Z2R@h50', 'Z2R', 'Z2R@prop', 'Z2R-Online', 'Z2R-Online@v11']
     fig, ax = plt.subplots(figsize=(8, 3.2))
     vals = {}
     for s in sch:
