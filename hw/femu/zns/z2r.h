@@ -144,6 +144,11 @@ typedef struct Z2R {
     bool elastic2_all;                   /* ... for every class (elastic2) or hot classes only (elastic3) */
     bool elastic4;                       /* elastic3 + cold classes never borrow while a hot class is active */
     uint64_t *gRst;                      /* per group: decayed reset count */
+    uint32_t rdguard;                    /* online: a pool whose data got >= this many page reads in the
+                                          * current or last tick is busy (not lent); 0 = writes only */
+    bool defcr;                          /* online: data of a group without a label yet goes to CR */
+    uint64_t class_rd[Z2R_NCLASS], class_rd_prev[Z2R_NCLASS]; /* page reads per class, this / last tick */
+    uint64_t rdguard_blocks;             /* lending refused because the pool was read-active */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
     bool class_static[Z2R_NCLASS];       /* offline: some tenant has this label */

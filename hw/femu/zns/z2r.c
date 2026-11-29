@@ -254,10 +254,22 @@ static int pool_next(Z2R *z, Z2RPool *pool, Z2RPool *opp, const uint32_t *stripe
 /* pool order for class c: own pool, opposite hotness on the same side, then the other side */
 static inline int side_of(int c) { return c >= Z2R_HR; }   /* 0 write side, 1 read side */
 
+/* rdguard: a pool holding data that is being read is not idle, even if nobody writes to it; a
+ * writer lent its chips would put programs in front of those reads (online only: offline labels
+ * already mark a pool of read tenants as used) */
+static bool class_read_active(Z2R *z, int c)
+{
+    return z->rdguard && (z->class_rd[c] >= z->rdguard || z->class_rd_prev[c] >= z->rdguard);
+}
+
 static bool side_idle(Z2R *z, int s)
 {
     if (!z->online) {
         return !z->side_static[s];
+    }
+    if (class_read_active(z, 2 * s) || class_read_active(z, 2 * s + 1)) {
+        z->rdguard_blocks++;
+        return false;
     }
     return z->now - z->side_last[s] > 2 * z->tick_ns;
 }
@@ -266,6 +278,10 @@ static bool class_idle(Z2R *z, int c)
 {
     if (!z->online) {
         return !z->class_static[c];
+    }
+    if (class_read_active(z, c)) {
+        z->rdguard_blocks++;
+        return false;
     }
     return z->now - z->class_last[c] > 2 * z->tick_ns;
 }
@@ -449,7 +465,10 @@ static int zone_default_label(Z2R *z, Z2RZone *zn)
     if (z->inherit && zn->last_label >= 0) {
         return zn->last_label;
     }
-    return Z2R_CW;
+    /* defcr: no history yet. Data that is written before anything is known about it is most
+     * likely loaded to be read (a fill, a bulk load); a real write stream is relabelled at the
+     * next tick, a read set placed on the write side never moves */
+    return z->defcr ? Z2R_CR : Z2R_CW;
 }
 
 static void monitor_tick(Z2R *z, uint64_t now)
@@ -527,6 +546,10 @@ static void monitor_tick(Z2R *z, uint64_t now)
     }
     for (uint64_t g = 0; z->ogroup > 1 && g < z->nzones / z->ogroup + 1; g++) {
         z->gRst[g] >>= 1;
+    }
+    for (int c = 0; c < Z2R_NCLASS; c++) {
+        z->class_rd_prev[c] = z->class_rd[c];
+        z->class_rd[c] = 0;
     }
 }
 
@@ -868,6 +891,9 @@ uint64_t z2r_read(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
             uint32_t pid;
             /* pages_started - pages_done <= 1: a partial page still in the write buffer */
             if (p < zn->pages_done && locate(z, zn, zi, p, &pid) && nops < Z2R_MAX_OPS) {
+                if (dynamic_scheme(z)) {
+                    z->class_rd[tag_get(zn, p)]++;
+                }
                 ops[nops].pid = pid;
                 ops[nops].bytes = bytes;
                 ops[nops].ready = 0;
@@ -1046,8 +1072,9 @@ static void z2r_dump(Z2R *z)
     if (!f) {
         return;
     }
-    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu k_grow %lu k_shrink %lu\n",
-            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks, z->k_grow, z->k_shrink);
+    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu k_grow %lu k_shrink %lu rdguard_blocks %lu cls_rd %lu/%lu/%lu/%lu\n",
+            qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks, z->k_grow, z->k_shrink,
+            z->rdguard_blocks, z->class_rd_prev[0], z->class_rd_prev[1], z->class_rd_prev[2], z->class_rd_prev[3]);
     for (uint32_t s = 0; s < z->nslots; s++) {
         Z2RSlotStats *st = &z->slot[s];
         char pfx[32];
@@ -1164,6 +1191,8 @@ int z2r_init(FemuCtrl *n)
     z->elastic2 = n->z2r_elastic2 || n->z2r_elastic3;
     z->elastic2_all = n->z2r_elastic2;
     z->elastic4 = n->z2r_elastic4;
+    z->rdguard = n->z2r_rdguard;
+    z->defcr = n->z2r_defcr;
     if (z->elastic4) {
         z->elastic2 = true;
     }
