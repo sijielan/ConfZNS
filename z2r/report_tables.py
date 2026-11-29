@@ -80,6 +80,7 @@ def main():
                 title='E10：FH4，独立 plane 读')
     print('\n### T9 替代方案（4C1/4C3/4C5）\n')
     geo_rows('main', ['BL-C', 'BL-B', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M', 'Z2R', 'Z2R@prop'], M3, title='T9')
+    slo()
     e11()
     e2()
     e9()
@@ -137,6 +138,40 @@ def phase():
             w = hw['sum'] / hw['cnt'] / 1000 if hw['cnt'] else None
             cells.append(f'{f(r)}/{f(w)}')
         print(f'| {s} | ' + ' | '.join(cells) + ' |')
+
+
+def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'), mixes=M6):
+    """per-tenant read tails split by the tenant's final label (light = CR/CW, heavy = HR/HW)"""
+    R = A.runs('main')
+    print('\n### T14 SLO 指标（每租户读延迟；轻租户 = 最终标签 CR/CW，重租户 = HR/HW）\n')
+    print('| 方案 | 轻租户读 p99 几何平均 µs | 轻租户读 p99.9 | 重租户读 p99 | p99<500µs 的租户比例（轻/全部） | p99<1ms（轻/全部） | 最差轻租户 p99 |')
+    print('|---|---|---|---|---|---|---|')
+    for s in schemes:
+        light99, light999, heavy99, allp = [], [], [], []
+        for m in mixes:
+            if not R.get((s, m)):
+                continue
+            labs = open(os.path.join(A.ROOT, 'labels', '64g-cost50', m + '.txt')).read().strip().split(',')
+            ts = A.tenants_of(R[(s, m)][0])
+            S = A.stats(R[(s, m)])
+            for t, lab in zip(ts, labs):
+                if (t, 'read') not in S:
+                    continue
+                v = S[(t, 'read')]
+                allp.append((lab[1] in 'RW' and lab[0] == 'C', v['p99']))
+                if lab[0] == 'C':
+                    light99.append(v['p99'])
+                    light999.append(v['p999'])
+                else:
+                    heavy99.append(v['p99'])
+        if not allp:
+            continue
+        def frac(th, light_only):
+            xs = [p for l, p in allp if l or not light_only]
+            return sum(p < th for p in xs) / len(xs) if xs else float('nan')
+        print(f'| {s} | {f(A.gmean(light99))} | {f(A.gmean(light999))} | {f(A.gmean(heavy99))} | '
+              f'{frac(500, True):.0%} / {frac(500, False):.0%} | {frac(1000, True):.0%} / {frac(1000, False):.0%} | '
+              f'{f(max(light99) if light99 else None)} |')
 
 
 if __name__ == '__main__':
