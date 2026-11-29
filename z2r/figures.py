@@ -108,7 +108,67 @@ def ablation_fig():
     fig.savefig(os.path.join(OUT, 'ablation.png'), dpi=130)
 
 
-for f in (main_lat, util_fig, charac_fig, ablation_fig):
+def phase_fig(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online@v11')):
+    """PH tenant: fillrandom for ~183 s, then readrandom on the same DB (M1 runs in the background).
+    Left: PH device read latency per 30 s window (first run). Right: application ops/s of each phase
+    from db_bench, one bar per scheme (mean over runs), dots = individual runs."""
+    import glob, re
+    import analyze as AN
+    R = A.runs('phase')
+    names = {'BL-C': 'BL-C', 'BL-B': 'BL-B', 'Z2R': 'Z2R (offline)', 'Z2R-Online': 'Z2R online (base)',
+             'Z2R-Online@v11': 'Z2R online (v11)'}
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(11, 4), gridspec_kw=dict(width_ratios=[1.6, 1]))
+    ax.axvspan(30, 183, color='#f2e6d9', alpha=.6)
+    ax.axvspan(183, 360, color='#dfeaf5', alpha=.6)
+    ax.text(106, 2600, 'write phase (fillrandom)', ha='center', fontsize=9)
+    ax.text(272, 2600, 'read phase (readrandom)', ha='center', fontsize=9)
+    apps = {}
+    for s in schemes:
+        ds = sorted(R.get((s, 'PH'), []))
+        for j, d in enumerate(ds):
+            log = open(os.path.join(d, 'out', 'run0.log'), errors='ignore').read()
+            for ph in ('fillrandom', 'readrandom'):
+                m = re.search(ph + r'\s*:\s*[0-9.]+ micros/op (\d+) ops/sec', log)
+                if m:
+                    apps.setdefault((s, ph), []).append(int(m.group(1)) / 1000)
+            if j:
+                continue
+            samples = sorted(glob.glob(os.path.join(d, 'samples', 's*.txt')), key=lambda p: int(p.split('/s')[-1][:-4]))
+            snaps = [AN.parse(os.path.join(d, 'snap_w0.txt'))] + [AN.parse(p) for p in samples]
+            t, rl = [], []
+            for i in range(6, len(snaps), 6):
+                h = AN.hdiff(snaps[i - 6]['hist'][(0, 'rd')], snaps[i]['hist'][(0, 'rd')])
+                t.append(30 + 5 * i - 15)
+                rl.append(h['sum'] / h['cnt'] / 1000 if h['cnt'] > 100 else np.nan)
+            ax.plot(t, rl, marker='o', ms=4, lw=1.8, color=COL.get(s), label=names.get(s, s))
+    ax.set_yscale('log')
+    ax.set_ylim(60, 4000)
+    ax.set_xlim(30, 360)
+    ax.set_xlabel('time since start (s)')
+    ax.set_ylabel('PH device read latency (µs, 30 s mean)')
+    ax.set_title('(a) device read latency of the phase-changing tenant', fontsize=10)
+    ax.grid(alpha=.3)
+    ax.legend(fontsize=8, loc='lower left')
+    x = np.arange(2)
+    w = 0.8 / len(schemes)
+    for k, s in enumerate(schemes):
+        for q, ph in enumerate(('fillrandom', 'readrandom')):
+            v = apps.get((s, ph), [])
+            if not v:
+                continue
+            xx = q + (k - (len(schemes) - 1) / 2) * w
+            bx.bar(xx, np.mean(v), w, color=COL.get(s), label=names.get(s, s) if q == 0 else None)
+            bx.scatter([xx] * len(v), v, s=10, color='k', zorder=3)
+    bx.set_xticks(x)
+    bx.set_xticklabels(['write phase\n(fillrandom)', 'read phase\n(readrandom)'])
+    bx.set_ylabel('application throughput (kops/s)')
+    bx.set_title('(b) db_bench throughput (dots = individual runs)', fontsize=10)
+    bx.grid(axis='y', alpha=.3)
+    fig.tight_layout()
+    fig.savefig(os.path.join(OUT, 'phase.png'), dpi=130)
+
+
+for f in (main_lat, util_fig, charac_fig, ablation_fig, phase_fig):
     try:
         f()
     except Exception as e:
