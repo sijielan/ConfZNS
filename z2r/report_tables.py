@@ -51,29 +51,29 @@ def by_class(exp, scheme, mixes, base='BL-B'):
 def main():
     print('## 附表（自动生成：z2r/report_tables.py，修正后的时序模型，runs2/）')
     print('\n### T1 主实验：每租户设备侧平均延迟（µs），6 个四租户 mix\n')
-    sch = present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop', 'Z2R@paper'], M6)
+    sch = present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop', 'Z2R@paper'], M6)
     A.lat_table('main', sch, M6, title='T1')
     print('\n### T2 几何平均与消融\n')
     geo_rows('main', ['BL-C', 'CP', 'PL', 'BL-B', 'Z2R@paper', 'Z2R@v1', 'Z2R@h100', 'Z2R@h50', 'Z2R@el2',
                       'Z2R@el3', 'Z2R', 'Z2R@prop', 'Z2R-Online@zone', 'Z2R-Online@g32', 'Z2R-Online@g8',
-                      'Z2R-Online@h50', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R-Online@v4', 'Z2R-Online@v5', 'Z2R-Online@v6', 'Z2R-Online@base', 'Z2R-Online@v7', 'Z2R-Online@v8', 'Z2R-Online@v9', 'Z2R-Online@v10', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6, title='T2a 全部方案')
-    geo_rows('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop'], M6, base='BL-B', title='T2b 相对 BL-B')
+                      'Z2R-Online@h50', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R-Online@v4', 'Z2R-Online@v5', 'Z2R-Online@v6', 'Z2R-Online@base', 'Z2R-Online@v7', 'Z2R-Online@v8', 'Z2R-Online@v9', 'Z2R-Online@v10', 'Z2R-Online@v11', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6, title='T2a 全部方案')
+    geo_rows('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop'], M6, base='BL-B', title='T2b 相对 BL-B')
     print('\n### T3 按租户类别（最终标签）统计的 Z2R / BL-B 延迟比\n')
-    print('| 类别 | 操作 | Z2R/BL-B | Z2R+(prop)/BL-B | Z2R@h50/BL-B | Online-v3/BL-B | n |')
+    print('| 类别 | 操作 | Z2R/BL-B | Z2R+(prop)/BL-B | Z2R@h50/BL-B | Online-v10/BL-B | n |')
     print('|---|---|---|---|---|---|---|')
     c1, c2, c3 = by_class('main', 'Z2R', M6), by_class('main', 'Z2R@prop', M6), by_class('main', 'Z2R@h50', M6)
-    c4 = by_class('main', 'Z2R-Online@v3', M6)
+    c4 = by_class('main', 'Z2R-Online@v10', M6)
     for k in sorted(c1):
         print(f'| {k[0]} | {k[1]} | {f(A.gmean(c1[k]), 2)} | {f(A.gmean(c2.get(k, [])), 2)} | {f(A.gmean(c3.get(k, [])), 2)} | {f(A.gmean(c4.get(k, [])), 2)} | {len(c1[k])} |')
     print('\n### T4 尾延迟（每个 mix 最差租户的读 p99 / p99.9，µs）\n')
-    A.tail_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop'], M6), M6)
+    A.tail_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop'], M6), M6)
     print('\n### T5 隔离：相对单独运行的 slowdown（最差租户）与 Jain 公平指数\n')
     A.slowdown_table('main', 'alone', ['BL-C', 'BL-B', 'Z2R'], M6)
     print('\n### T6 利用率（footprint / 占用容量，%）\n')
-    A.util_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6), M6)
+    A.util_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop', 'MU4', 'MU8', 'eZNS*', 'eZNS*+M'], M6), M6)
     print('\n### T7 吞吐 vs 租户数（设备侧 MB/s 与应用 kops）\n')
-    A.tput_table('tput', present('tput', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3'], ['M1']) or ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online'], ['M1', 'W1', '2C3', '2C4', '3C3', '3C4'])
-    A.tput_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3'], ['4C2']), ['4C2', '4C4'])
+    A.tput_table('tput', present('tput', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10'], ['M1']) or ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online'], ['M1', 'W1', '2C3', '2C4', '3C3', '3C4'])
+    A.tput_table('main', present('main', ['BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10'], ['4C2']), ['4C2', '4C4'])
     print('\n### T8 粒度特性（fio 原始 zone 租户，平均延迟 µs）\n')
     for m in ['FH4', 'FH2', 'FH1', 'FC4']:
         A.lat_table('charac', ['BL-C', 'CP', 'PL', 'BL-B'], [m], base='BL-C', title=f'charac {m}')
@@ -143,7 +143,7 @@ def phase():
         print(f'| {s} | ' + ' | '.join(cells) + ' |')
 
 
-def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'), mixes=M6):
+def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'), mixes=M6):
     """per-tenant read tails split by the tenant's final label (light = CR/CW, heavy = HR/HW)"""
     R = A.runs('main')
     print('\n### T14 SLO 指标（每租户读延迟；轻租户 = 最终标签 CR/CW，重租户 = HR/HW）\n')
@@ -179,7 +179,7 @@ def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop
 
 def tp():
     print('\n### T15 知道租户的强基线（TP：每租户独占 chip + 按需分配）\n')
-    geo_rows('main', ['BL-C', 'CP', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'], M6,
+    geo_rows('main', ['BL-C', 'CP', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v10', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'], M6,
              title='T15a 相对 BL-C')
     A.util_table('main', present('main', ['BL-B', 'Z2R', 'Z2R@tp', 'Z2R@tpprop'], M6), M6)
 
@@ -191,7 +191,7 @@ def scale():
     print('| 租户数 | 方案 | HW 写 MB/s（每写者） | HW 写 fio 延迟 | HR 读 | LR 读 | LR 读 p99 |')
     print('|---|---|---|---|---|---|---|')
     for n in [4, 8, 16]:
-        for s in ['BL-B', 'Z2R', 'Z2R-Online'] + sorted({k[0] for k in R if k[0].startswith('Z2R-Online@')}):
+        for s in ['BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v3', 'Z2R-Online@v5', 'Z2R-Online@v9', 'Z2R-Online@v10', 'Z2R-Online@v11']:
             if not R.get((s, f'SC{n}')):
                 continue
             S = A.stats(R.get((s, f'SC{n}'), []))

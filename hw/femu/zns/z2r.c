@@ -563,6 +563,7 @@ static void monitor_tick(Z2R *z, uint64_t now)
                 ga++;
             }
         }
+        z->hot_thr = ga ? gs * z->hot_pct / (100 * ga) : 0;
         for (uint32_t g = 0; g < ng; g++) {
             uint64_t A = z->gA[g], R = z->gR[g], a = R + A * z->rd_pct / 100;
             if (!a) {
@@ -615,6 +616,9 @@ static void monitor_tick(Z2R *z, uint64_t now)
     }
     for (uint64_t g = 0; z->ogroup > 1 && g < z->nzones / z->ogroup + 1; g++) {
         z->gRst[g] >>= 1;
+    }
+    if (z->gAcur) {
+        memset(z->gAcur, 0, sizeof(uint64_t) * (z->nzones / (z->ogroup ? z->ogroup : 1) + 1));
     }
     for (int c = 0; c < Z2R_NCLASS; c++) {
         z->class_rd_prev[c] = z->class_rd[c];
@@ -1026,6 +1030,22 @@ uint64_t z2r_write(FemuCtrl *n, uint64_t slba, uint32_t nlb, uint64_t now)
             zn->A++;
             if (z->ogroup > 1) {
                 z->gUnr[zi / z->ogroup]++;
+                if (z->fastup && z->online) {
+                    /* fastup: a writer that comes back to a group it left a while ago finds the
+                     * group's decayed Cold-W label; once this tick's programs alone exceed the
+                     * hot threshold, promote it now instead of at the next tick, so the Cold-W
+                     * pool is not marked busy by a hot writer (and then never lent) */
+                    uint64_t gi = zi / z->ogroup;
+                    z->gAcur[gi]++;
+                    if (z->glabel[gi] == Z2R_CW && z->hot_thr &&
+                        z->gAcur[gi] * z->rd_pct / 100 > z->hot_thr) {
+                        z->glabel[gi] = Z2R_HW;
+                        for (uint64_t i = gi * z->ogroup; i < (gi + 1) * z->ogroup && i < z->nzones; i++) {
+                            z->zones[i].label = Z2R_HW;
+                        }
+                        z->fastups++;
+                    }
+                }
             }
             zn->pages_done = p + 1;
             st->wr_pages++;
@@ -1151,9 +1171,9 @@ static void z2r_dump(Z2R *z)
     if (!f) {
         return;
     }
-    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu k_grow %lu k_shrink %lu rdguard_blocks %lu cls_rd %lu/%lu/%lu/%lu\n",
+    fprintf(f, "T %ld relabels %lu tsc_per_ns %.6f verify_ok %lu verify_bad %lu elastic_picks %lu k_grow %lu k_shrink %lu rdguard_blocks %lu cls_rd %lu/%lu/%lu/%lu fastups %lu\n",
             qemu_clock_get_ns(QEMU_CLOCK_REALTIME), z->relabels, z->tsc_per_ns, z->verify_ok, z->verify_bad, z->elastic_picks, z->k_grow, z->k_shrink,
-            z->rdguard_blocks, z->class_rd_prev[0], z->class_rd_prev[1], z->class_rd_prev[2], z->class_rd_prev[3]);
+            z->rdguard_blocks, z->class_rd_prev[0], z->class_rd_prev[1], z->class_rd_prev[2], z->class_rd_prev[3], z->fastups);
     for (uint32_t s = 0; s < z->nslots; s++) {
         Z2RSlotStats *st = &z->slot[s];
         char pfx[32];
@@ -1291,6 +1311,8 @@ int z2r_init(FemuCtrl *n)
     }
     z->gRst = g_new0(uint64_t, n->num_zones + 1);
     z->gUnr = g_new0(uint64_t, n->num_zones + 1);
+    z->fastup = n->z2r_fastup;
+    z->gAcur = g_new0(uint64_t, n->num_zones + 1);
     z->glabel = g_new(int8_t, n->num_zones + 1);
     memset(z->glabel, -1, n->num_zones + 1);
     z->gA = g_new0(uint64_t, n->num_zones + 1);

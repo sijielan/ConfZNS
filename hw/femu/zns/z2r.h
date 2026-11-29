@@ -156,6 +156,9 @@ typedef struct Z2R {
     bool rstnr;                          /* rstaware only for groups that are not being read */
     bool rdg_cross;                      /* rdguard only refuses lending across sides */
     uint64_t *gUnr;                      /* per group: pages programmed since its last reset */
+    bool fastup;                         /* promote a Cold-W group to Hot-W within a tick */
+    uint64_t hot_thr, fastups;           /* last tick's hot threshold (cost units) */
+    uint64_t *gAcur;                     /* per group: pages programmed in the current tick */
     uint64_t rst_lim;                    /* rstaware stops assuming a load after this many pages (0: never) */
     uint64_t **busmap;                   /* per channel: 1 us slots, ring of Z2R_BUS_SLOTS */
     uint64_t *busbase;                   /* per channel: first slot still tracked (absolute) */
