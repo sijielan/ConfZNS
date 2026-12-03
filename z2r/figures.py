@@ -124,29 +124,37 @@ def phase_fig(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online@v11')):
     ax.text(272, 2600, 'read phase (readrandom)', ha='center', fontsize=9)
     apps = {}
     for s in schemes:
-        ds = sorted(R.get((s, 'PH'), []))
-        for j, d in enumerate(ds):
+        runs_ok = []
+        for d in sorted(R.get((s, 'PH'), [])):
             log = open(os.path.join(d, 'out', 'run0.log'), errors='ignore').read()
+            got = {}
             for ph in ('fillrandom', 'readrandom'):
                 m = re.search(ph + r'\s*:\s*[0-9.]+ micros/op (\d+) ops/sec', log)
                 if m:
-                    apps.setdefault((s, ph), []).append(int(m.group(1)) / 1000)
-            if j:
-                continue
-            samples = sorted(glob.glob(os.path.join(d, 'samples', 's*.txt')), key=lambda p: int(p.split('/s')[-1][:-4]))
-            snaps = [AN.parse(os.path.join(d, 'snap_w0.txt'))] + [AN.parse(p) for p in samples]
-            t, rl = [], []
-            for i in range(6, len(snaps), 6):
-                h = AN.hdiff(snaps[i - 6]['hist'][(0, 'rd')], snaps[i]['hist'][(0, 'rd')])
-                t.append(30 + 5 * i - 15)
-                rl.append(h['sum'] / h['cnt'] / 1000 if h['cnt'] > 100 else np.nan)
-            ax.plot(t, rl, marker='o', ms=4, lw=1.8, color=COL.get(s), label=names.get(s, s))
+                    got[ph] = int(m.group(1)) / 1000
+                    apps.setdefault((s, ph), []).append(got[ph])
+            if 'readrandom' in got:          # runs that crashed (ENOSPC) are not drawn
+                runs_ok.append((got['readrandom'], d))
+        if not runs_ok:
+            continue
+        # left panel: the run with the median read-phase throughput (lower median for 2 runs)
+        runs_ok.sort()
+        d = runs_ok[(len(runs_ok) - 1) // 2][1]
+        samples = sorted(glob.glob(os.path.join(d, 'samples', 's*.txt')), key=lambda p: int(p.split('/s')[-1][:-4]))
+        snaps = [AN.parse(os.path.join(d, 'snap_w0.txt'))] + [AN.parse(p) for p in samples]
+        t, rl = [], []
+        for i in range(6, len(snaps), 6):
+            h = AN.hdiff(snaps[i - 6]['hist'][(0, 'rd')], snaps[i]['hist'][(0, 'rd')])
+            t.append(30 + 5 * i - 15)
+            rl.append(h['sum'] / h['cnt'] / 1000 if h['cnt'] > 100 else np.nan)
+        lab = names.get(s, s) + (f' [{os.path.basename(d)} of {len(runs_ok)}]' if len(runs_ok) > 1 else '')
+        ax.plot(t, rl, marker='o', ms=4, lw=1.8, color=COL.get(s), label=lab)
     ax.set_yscale('log')
     ax.set_ylim(60, 4000)
     ax.set_xlim(30, 360)
     ax.set_xlabel('time since start (s)')
     ax.set_ylabel('PH device read latency (µs, 30 s mean)')
-    ax.set_title('(a) device read latency of the phase-changing tenant', fontsize=10)
+    ax.set_title('(a) device read latency of the phase-changing tenant (median run)', fontsize=10)
     ax.grid(alpha=.3)
     ax.legend(fontsize=8, loc='lower left')
     x = np.arange(2)

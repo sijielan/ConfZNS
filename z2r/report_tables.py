@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """All report tables (Markdown) from the corrected-model runs.  report_tables.py [runs2] > tables.md"""
-import glob, json, math, os, statistics as st, sys
+import glob, json, math, os, re, statistics as st, sys
 from collections import defaultdict
 import aggregate as A
 import analyze as AN
@@ -129,7 +129,10 @@ def phase():
     R = A.runs('phase')
     print('\n### T13 phase change（PH：fillrandom 前半段 → readrandom 后半段，M1 背景），PH 的读/写平均延迟（µs），每 30 s\n')
     for (s, m), ds in sorted(R.items()):
-        d = ds[0]
+      for d in sorted(ds):
+        log = open(os.path.join(d, 'out', 'run0.log'), errors='ignore').read()
+        mm = re.search(r'readrandom\s*:\s*[0-9.]+ micros/op (\d+) ops/sec', log)
+        tag = f"{s} {os.path.basename(d)}（读阶段 {int(mm.group(1)) / 1000:.1f}k ops/s）" if mm else f"{s} {os.path.basename(d)}（PH 空间不足崩溃）"
         samples = sorted(glob.glob(os.path.join(d, 'samples', 's*.txt')), key=lambda p: int(p.split('/s')[-1][:-4]))
         snaps = [AN.parse(os.path.join(d, 'snap_w0.txt'))] + [AN.parse(p) for p in samples]
         cells = []
@@ -140,7 +143,7 @@ def phase():
             r = hr['sum'] / hr['cnt'] / 1000 if hr['cnt'] else None
             w = hw['sum'] / hw['cnt'] / 1000 if hw['cnt'] else None
             cells.append(f'{f(r)}/{f(w)}')
-        print(f'| {s} | ' + ' | '.join(cells) + ' |')
+        print(f'| {tag} | ' + ' | '.join(cells) + ' |')
 
 
 def slo(schemes=('BL-C', 'BL-B', 'Z2R', 'Z2R-Online', 'Z2R-Online@v11', 'Z2R@prop', 'Z2R@tp', 'Z2R@tpprop'), mixes=M6):
